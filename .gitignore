@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.local
+.idea/
+
+# Local agent skills
+.agents/
+skills-lock.json
+
+# Generated API contract artifacts and client SDK
+api/tsp-output/
+api/src/client/
+
+# Logs
+*.log
+npm-debug.log*

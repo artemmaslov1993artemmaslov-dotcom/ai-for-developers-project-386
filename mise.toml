@@ -1,0 +1,43 @@
+[tools]
+hk = "2.16.0"
+node = "24.24.0"
+
+[tasks.setup]
+description = "Install dependencies and generate the API client"
+run = "npm install && npm run generate"
+
+[tasks.generate]
+description = "Generate OpenAPI spec and client SDK from TypeSpec"
+run = "npm run generate"
+
+[tasks.dev-server]
+description = "Start backend dev server on :3000"
+run = "npm run dev:server"
+
+[tasks.dev-web]
+description = "Start frontend dev server on :5173"
+run = "npm run dev:web"
+
+[tasks.build]
+description = "Build frontend for production"
+depends = ["generate"]
+run = "npm run build"
+
+[tasks.test]
+description = "Run tests"
+depends = ["generate"]
+run = "npm test"
+
+[tasks.lint]
+description = "Run linter and format check"
+run = ["npm run lint", "npm run format:check"]
+
+[tasks.typecheck]
+description = "Type-check all packages"
+depends = ["generate"]
+run = "npm run typecheck"
+
+[tasks.check]
+description = "Run all checks: lint, format, types, tests"
+depends = ["generate"]
+run = ["npm run lint", "npm run format:check", "npm run typecheck", "npm test"]

@@ -1,0 +1,32 @@
+{
+  "name": "call-calendar",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "api",
+    "server",
+    "web"
+  ],
+  "type": "module",
+  "scripts": {
+    "generate": "npm run generate --workspace @calendar/api",
+    "dev:server": "npm run dev --workspace @calendar/server",
+    "dev:web": "npm run dev --workspace @calendar/web",
+    "build": "npm run build --workspace @calendar/web",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "oxlint .",
+    "lint:fix": "oxlint --fix .",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check ."
+  },
+  "devDependencies": {
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "js-yaml": "4.3.3"
+  }
+}

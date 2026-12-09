@@ -1,0 +1,43 @@
+# AGENTS.md
+
+Учебный проект Хекслета «Календарь звонков»: сервис бронирования мероприятий (аналог Calendly). На текущем шаге собран только каркас, функциональности пока нет.
+
+## Устройство
+
+Монорепозиторий, npm workspaces:
+
+- `api/` — контракт API на TypeSpec (`main.tsp`) → OpenAPI (`tsp compile`) → клиентский SDK (`@hey-api/openapi-ts`). Генерация: `mise run generate`. Артефакты `api/tsp-output/` и `api/src/client/` в git не коммитятся.
+- `server/` — бекенд на Fastify, Node.js 24 запускает TypeScript напрямую (только erasable syntax). Точка входа `src/index.ts`, приложение `src/app.ts`, тесты `src/*.test.ts` (Vitest).
+- `web/` — фронтенд Vite + React + Mantine. Dev-сервер проксирует `/api` на `localhost:3000`. API вызывается только через сгенерированный SDK из `@calendar/api`.
+
+## Команды
+
+Всё через mise (версии Node.js и hk зафиксированы в `mise.toml`):
+
+- `mise run setup` — установка зависимостей + генерация SDK (первый запуск после клона).
+- `mise run dev-server` / `mise run dev-web` — бекенд :3000 / фронтенд :5173 (нужны оба).
+- `mise run check` — все проверки: oxlint, oxfmt --check, tsc, тесты. Эту же команду вызывает GitHub Actions (`.github/workflows/check.yml`). Перед коммитом должна быть зелёной.
+- `mise run test`, `mise run lint`, `mise run typecheck`, `mise run build` — по отдельности.
+- `hk check --all` — проверки git-хуков по всем файлам; `hk fix` — автоисправления.
+
+## Правила
+
+- Коммиты — Conventional Commits, одна строка: `type(scope): описание` (feat, fix, chore, docs, ci, refactor, test). Проверяется хуком commit-msg. Без упоминаний ИИ в сообщениях.
+- Хуки ставятся локально: `hk install --mise`.
+- `.github/workflows/hexlet-check.yml` не редактировать и не удалять (требование Хекслета). Файлы в `.github/` исключены из форматирования oxfmt.
+- TypeScript зафиксирован на 5.9.x: `@hey-api/openapi-ts` использует JS API TS 5.x, с typescript@7 генерация падает. Не обновлять major без проверки `mise run generate`.
+- Линтер/форматтер — oxlint/oxfmt (конфиги `.oxlintrc.json`, `.oxfmtrc.json`), версии из package-lock, в хуках вызываются через npx.
+
+## Agent skills
+
+### Трекер задач
+
+Задачи и спецификации хранятся в GitHub Issues этого репозитория; для операций используется `gh`. См. `docs/agents/issue-tracker.md`.
+
+### Метки triage
+
+Используются пять стандартных канонических меток. См. `docs/agents/triage-labels.md`.
+
+### Документация предметной области
+
+Одноконтекстная структура: `GLOSSARY.md` в корне репозитория и каталог `docs/adr/`. См. `docs/agents/domain.md`.

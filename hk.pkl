@@ -1,0 +1,24 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+  ["oxlint"] {
+    glob = List("**/*.js", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts")
+    check = "npx oxlint {{files}}"
+    fix = "npx oxlint --fix {{files}}"
+  }
+  ["oxfmt"] = (Builtins.oxfmt) {
+    check = "npx oxfmt --check --no-error-on-unmatched-pattern {{files}}"
+    fix = "npx oxfmt --no-error-on-unmatched-pattern {{files}}"
+  }
+  ["trailing_whitespace"] = Builtins.trailing_whitespace
+  ["newlines"] = Builtins.newlines
+}
+
+hooks {
+  ["commit-msg"] {
+    steps {
+      ["conventional_commit"] = Builtins.check_conventional_commit
+    }
+  }
+}
