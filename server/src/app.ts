@@ -1,11 +1,37 @@
 import Fastify from 'fastify'
-import type { FastifyServerOptions } from 'fastify'
+import type { FastifyError, FastifyServerOptions } from 'fastify'
+import type { Pool } from 'pg'
+import { internalError, validationError } from './apiErrors.ts'
+import { registerEventTypeRoutes } from './eventTypes.ts'
 
-export function buildApp(options: FastifyServerOptions = { logger: true }) {
+type AppDependencies = {
+  pool: Pool
+  clock: () => Date
+}
+
+export function buildApp(
+  dependencies: AppDependencies,
+  options: FastifyServerOptions = { logger: true },
+) {
   const app = Fastify(options)
+
+  app.setErrorHandler((error: FastifyError, _request, reply) => {
+    if (error.code === 'FST_ERR_CTP_INVALID_JSON' || error.code === 'FST_ERR_CTP_EMPTY_JSON_BODY') {
+      return reply.status(400).send(validationError({ body: 'Некорректный JSON.' }))
+    }
+
+    app.log.error(error)
+    return reply.status(500).send(internalError())
+  })
 
   app.get('/api/health', async () => {
     return { status: 'ok' }
+  })
+
+  registerEventTypeRoutes(app, dependencies.pool, dependencies.clock)
+
+  app.addHook('onClose', async () => {
+    await dependencies.pool.end()
   })
 
   return app
