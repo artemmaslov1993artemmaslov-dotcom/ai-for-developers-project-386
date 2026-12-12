@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/artemmaslov1993artemmaslov-dotcom/ai-for-developers-project-386/compare/call-calendar-v0.2.0...call-calendar-v0.3.0) (2026-12-12)
+
+
+### Features
+
+* **calendar:** add Docker image with in-memory fallback and Render MCP config ([968c06f](https://github.com/artemmaslov1993artemmaslov-dotcom/ai-for-developers-project-386/commit/968c06f6dcf4fe523dc9155fba011f3b275c5d07))
+* **calendar:** generate event type ids automatically ([#20](https://github.com/artemmaslov1993artemmaslov-dotcom/ai-for-developers-project-386/issues/20)) ([8f0792f](https://github.com/artemmaslov1993artemmaslov-dotcom/ai-for-developers-project-386/commit/8f0792f308fe454884cc319a809cbc85a718bfff))
+
 ## [0.2.0](https://github.com/artemmaslov1993artemmaslov-dotcom/ai-for-developers-project-386/compare/call-calendar-v0.1.0...call-calendar-v0.2.0) (2026-12-12)
 
 
