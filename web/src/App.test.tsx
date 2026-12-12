@@ -630,6 +630,251 @@ async function chooseFirstSlot(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: '10:00–10:30' }))
 }
 
+describe('upcoming bookings', () => {
+  it('loads upcoming bookings through the SDK and renders them in response order', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(200, {
+        items: [
+          bookingBody({
+            id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+            guestName: 'Анна',
+            guestEmail: 'anna@example.com',
+            guestComment: 'Обсудим проект.',
+          }),
+          bookingBody({
+            id: '1f8fad5b-d9cb-469f-a165-70867728950f',
+            eventType: {
+              id: 'one-to-one',
+              title: 'Индивидуальная встреча',
+              durationMinutes: 60,
+              createdAt: '2026-06-01T06:31:00.000Z',
+            },
+            startAt: '2026-06-01T09:30:00.000Z',
+            endAt: '2026-06-01T10:30:00.000Z',
+            guestName: 'Борис',
+            guestEmail: 'boris@example.com',
+            guestComment: undefined,
+          }),
+        ],
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/bookings')
+
+    expect(await screen.findByRole('heading', { name: 'Бронирования' })).toBeTruthy()
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual(['Командный звонок', 'Индивидуальная встреча'])
+    expect(screen.getByText('1 июня 2026 г., 10:00–10:30 (Europe/Moscow)')).toBeTruthy()
+    expect(screen.getByText('1 июня 2026 г., 12:30–13:30 (Europe/Moscow)')).toBeTruthy()
+    expect(screen.getByText('Анна')).toBeTruthy()
+    expect(screen.getByText('anna@example.com')).toBeTruthy()
+    expect(screen.getByText('Обсудим проект.')).toBeTruthy()
+    expect(screen.getByText('Борис')).toBeTruthy()
+    expect(screen.getByText('boris@example.com')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const request = fetchMock.mock.calls[0][0] as Request
+    expect(request.method).toBe('GET')
+    expect(new URL(request.url).pathname).toBe('/api/bookings/upcoming')
+    expect(new URL(request.url).origin).toBe(window.location.origin)
+  })
+
+  it('shows a loading state while bookings are requested', () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockReturnValue(new Promise<Response>(() => {})))
+    renderApp('/bookings')
+
+    expect(screen.getByRole('status').textContent).toBe('Загрузка Бронирований…')
+  })
+
+  it('shows an empty state when there are no bookings', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { items: [] })),
+    )
+    renderApp('/bookings')
+
+    expect(await screen.findByText('Пока нет Бронирований.')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('shows an error and retries loading bookings', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(500, {
+          error: { code: 'INTERNAL_ERROR', message: 'Внутренняя ошибка сервера.' },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { items: [bookingBody()] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderApp('/bookings')
+
+    const failure = await screen.findByRole('alert')
+    expect(failure.textContent).toBe('Не удалось загрузить Бронирования.')
+    expect(screen.queryByText('Пока нет Бронирований.')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Повторить' }))
+
+    expect(await screen.findByText('1 июня 2026 г., 10:00–10:30 (Europe/Moscow)')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the bookings list from the shared navigation', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { items: [] })),
+    )
+    const user = userEvent.setup()
+    renderApp('/')
+
+    const link = screen.getByRole('link', { name: 'Бронирования' })
+    expect(link.getAttribute('href')).toBe('/bookings')
+
+    await user.click(link)
+
+    expect(await screen.findByRole('heading', { name: 'Бронирования' })).toBeTruthy()
+    expect(await screen.findByText('Пока нет Бронирований.')).toBeTruthy()
+  })
+
+  it('leads to the bookings list from the created event type confirmation', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const request = input as Request
+      const path = new URL(request.url).pathname
+      if (path === '/api/event-types' && request.method === 'POST') {
+        return jsonResponse(201, {
+          id: 'team-call',
+          title: 'Командный звонок',
+          durationMinutes: 30,
+          createdAt: '2026-06-01T06:30:00.000Z',
+        })
+      }
+      if (path === '/api/bookings/upcoming') {
+        return jsonResponse(200, { items: [] })
+      }
+      return jsonResponse(500, { error: { code: 'INTERNAL_ERROR', message: 'Ошибка.' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderApp('/events/new')
+
+    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
+    await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
+    await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
+    await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
+
+    const link = await screen.findByRole('link', { name: 'Перейти к Бронированиям' })
+    expect(link.getAttribute('href')).toBe('/bookings')
+
+    await user.click(link)
+
+    expect(await screen.findByRole('heading', { name: 'Бронирования' })).toBeTruthy()
+    expect(await screen.findByText('Пока нет Бронирований.')).toBeTruthy()
+  })
+})
+
+describe('full booking scenario', () => {
+  it('runs from event type creation to the owner bookings list', async () => {
+    const now = '2026-06-01T06:30:00.000Z'
+    const eventTypes: Array<Record<string, unknown>> = []
+    const bookings: Array<Record<string, unknown>> = []
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const request = input as Request
+      const path = new URL(request.url).pathname
+
+      if (path === '/api/event-types' && request.method === 'POST') {
+        const body = (await request.json()) as Record<string, unknown>
+        const eventType = { ...body, createdAt: now }
+        eventTypes.push(eventType)
+        return jsonResponse(201, eventType)
+      }
+
+      if (path === '/api/event-types' && request.method === 'GET') {
+        return jsonResponse(200, { items: eventTypes })
+      }
+
+      if (path === '/api/event-types/team-call/availability') {
+        const days = Array.from({ length: 14 }, (_, index) => ({
+          date: `2026-06-${String(index + 1).padStart(2, '0')}`,
+          slots: [] as Array<{ startAt: string; endAt: string }>,
+        }))
+        days[0].slots = [{ startAt: '2026-06-01T07:00:00.000Z', endAt: '2026-06-01T07:30:00.000Z' }]
+        return jsonResponse(200, {
+          eventType: eventTypes[0],
+          owner: { displayName: 'Владелец календаря', timeZone: 'Europe/Moscow' },
+          days,
+        })
+      }
+
+      if (path === '/api/bookings' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          eventTypeId: string
+          startAt: string
+          guestName: string
+          guestEmail: string
+          guestComment?: string
+        }
+        const booking = {
+          id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+          eventType: eventTypes[0],
+          startAt: body.startAt,
+          endAt: '2026-06-01T07:30:00.000Z',
+          guestName: body.guestName,
+          guestEmail: body.guestEmail,
+          guestComment: body.guestComment,
+          createdAt: now,
+        }
+        bookings.push(booking)
+        return jsonResponse(201, booking)
+      }
+
+      if (path === '/api/bookings/upcoming') {
+        return jsonResponse(200, {
+          items: bookings.filter(
+            (booking) => new Date(booking.endAt as string).getTime() > new Date(now).getTime(),
+          ),
+        })
+      }
+
+      return jsonResponse(404, {
+        error: { code: 'EVENT_TYPE_NOT_FOUND', message: 'Тип мероприятия не найден.' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderApp('/events/new')
+
+    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
+    await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
+    await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
+    await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
+    expect(await screen.findByRole('heading', { name: 'Тип мероприятия создан' })).toBeTruthy()
+
+    await user.click(screen.getByRole('link', { name: 'Типы мероприятий' }))
+    expect(await screen.findByRole('heading', { name: 'Командный звонок' })).toBeTruthy()
+
+    await user.click(screen.getByRole('link', { name: 'Выбрать время' }))
+    await user.click(await screen.findByRole('button', { name: /^пн, 1 июня 2026/ }))
+    await user.click(screen.getByRole('button', { name: '10:00–10:30' }))
+
+    await user.type(screen.getByLabelText(/^Имя/), 'Анна')
+    await user.type(screen.getByLabelText(/^Email/), 'anna@example.com')
+    await user.type(screen.getByLabelText(/^Комментарий/), 'Обсудим проект.')
+    await user.click(screen.getByRole('button', { name: 'Подтвердить бронирование' }))
+    expect(await screen.findByRole('heading', { name: 'Бронирование создано' })).toBeTruthy()
+
+    await user.click(screen.getByRole('link', { name: 'Бронирования' }))
+
+    expect(await screen.findByRole('heading', { name: 'Бронирования' })).toBeTruthy()
+    expect(screen.getByText('Командный звонок')).toBeTruthy()
+    expect(screen.getByText('1 июня 2026 г., 10:00–10:30 (Europe/Moscow)')).toBeTruthy()
+    expect(screen.getByText('Анна')).toBeTruthy()
+    expect(screen.getByText('anna@example.com')).toBeTruthy()
+    expect(screen.getByText('Обсудим проект.')).toBeTruthy()
+  })
+})
+
 describe('guest booking', () => {
   it('creates a booking through the SDK and shows a confirmation', async () => {
     let resolveBooking!: (response: Response) => void

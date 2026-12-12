@@ -61,6 +61,10 @@ model Booking {
   createdAt: utcDateTime;
 }
 
+model BookingList {
+  items: Booking[];
+}
+
 model CreateBookingRequest {
   eventTypeId: string;
   startAt: utcDateTime;
@@ -130,6 +134,10 @@ op createEventType(@body body: CreateEventTypeRequest): {
   @statusCode statusCode: 201;
   @body body: EventType;
 } | ValidationErrorResponse | EventTypeIdTakenResponse | InternalErrorResponse;
+
+@route("/api/bookings/upcoming")
+@get
+op listUpcomingBookings(): BookingList | InternalErrorResponse;
 
 @route("/api/bookings")
 @post

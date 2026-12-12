@@ -16,7 +16,15 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Route, Routes, useParams } from 'react-router-dom'
 import type { AvailabilitySlot, Booking, EventType, EventTypeAvailability } from '@calendar/api'
-import { loadEventTypeAvailability, loadEventTypes, saveBooking, saveEventType } from './api.ts'
+import {
+  loadEventTypeAvailability,
+  loadEventTypes,
+  loadUpcomingBookings,
+  saveBooking,
+  saveEventType,
+} from './api.ts'
+
+const OWNER_TIME_ZONE = 'Europe/Moscow'
 
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
   weekday: 'short',
@@ -236,6 +244,9 @@ function NewEventPage() {
             <Button onClick={copyGuestLink}>Скопировать ссылку</Button>
             <Button variant="light" onClick={createAnother}>
               Создать ещё
+            </Button>
+            <Button component={Link} to="/bookings" variant="light">
+              Перейти к Бронированиям
             </Button>
           </Group>
           {copyStatus === 'copied' && <Text>Ссылка скопирована.</Text>}
@@ -685,6 +696,80 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
   )
 }
 
+type BookingsState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'ready'; items: Booking[] }
+
+function BookingsPage() {
+  const [state, setState] = useState<BookingsState>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+
+    void loadUpcomingBookings()
+      .then((result) => {
+        if (!active) {
+          return
+        }
+        if (result.data) {
+          setState({ status: 'ready', items: result.data.items })
+        } else {
+          setState({ status: 'error' })
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setState({ status: 'error' })
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [attempt])
+
+  function retry() {
+    setState({ status: 'loading' })
+    setAttempt((value) => value + 1)
+  }
+
+  return (
+    <Container size="md" py="xl">
+      <Stack>
+        <Title order={1}>Бронирования</Title>
+        {state.status === 'error' ? (
+          <>
+            <Alert color="red">Не удалось загрузить Бронирования.</Alert>
+            <Button onClick={retry}>Повторить</Button>
+          </>
+        ) : state.status === 'loading' ? (
+          <Text role="status">Загрузка Бронирований…</Text>
+        ) : state.items.length === 0 ? (
+          <Text>Пока нет Бронирований.</Text>
+        ) : (
+          state.items.map((booking) => (
+            <Card key={booking.id} withBorder>
+              <Stack gap="xs">
+                <Title order={2} size="h3">
+                  {booking.eventType.title}
+                </Title>
+                <Text>
+                  {`${formatInstantDate(booking.startAt, OWNER_TIME_ZONE)}, ${formatSlot(booking, OWNER_TIME_ZONE)} (${OWNER_TIME_ZONE})`}
+                </Text>
+                <Text>{booking.guestName}</Text>
+                <Text>{booking.guestEmail}</Text>
+                {booking.guestComment && <Text>{booking.guestComment}</Text>}
+              </Stack>
+            </Card>
+          ))
+        )}
+      </Stack>
+    </Container>
+  )
+}
+
 function NotFoundPage() {
   return (
     <Center mih="100vh">
@@ -700,15 +785,35 @@ function NotFoundPage() {
   )
 }
 
+function AppNavigation() {
+  return (
+    <Group component="nav" gap="md" p="md" justify="center">
+      <Anchor component={Link} to="/events">
+        Типы мероприятий
+      </Anchor>
+      <Anchor component={Link} to="/events/new">
+        Новый Тип мероприятия
+      </Anchor>
+      <Anchor component={Link} to="/bookings">
+        Бронирования
+      </Anchor>
+    </Group>
+  )
+}
+
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<HomePage />} />
-      <Route path="/events" element={<EventCatalogPage />} />
-      <Route path="/events/new" element={<NewEventPage />} />
-      <Route path="/events/:eventTypeId" element={<GuestEventPage />} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    <>
+      <AppNavigation />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/events" element={<EventCatalogPage />} />
+        <Route path="/events/new" element={<NewEventPage />} />
+        <Route path="/events/:eventTypeId" element={<GuestEventPage />} />
+        <Route path="/bookings" element={<BookingsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </>
   )
 }
 
