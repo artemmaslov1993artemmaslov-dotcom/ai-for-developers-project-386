@@ -53,7 +53,7 @@ docker run --rm -e PORT=8080 -p 8080:8080 call-calendar
 
 ## Деплой на Render
 
-Публичная ссылка: добавляется после первого деплоя (план free).
+Публичная ссылка: https://call-calendar-386-nkbo.onrender.com (план free).
 
 Сервис создаётся из этого репозитория по `Dockerfile`. Конфигурация Render MCP лежит в [`opencode.json`](opencode.json): URL `https://mcp.render.com/mcp`, ключ подставляется из переменной окружения, в репозитории его нет.
 
