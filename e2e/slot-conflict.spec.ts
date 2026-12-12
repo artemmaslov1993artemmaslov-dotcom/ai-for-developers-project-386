@@ -1,19 +1,30 @@
 import { expect, test } from '@playwright/test'
 import {
   OWNER_TIME_ZONE,
+  bookSlot,
   createEventType,
   dateWithoutWeekday,
   selectDayWithSlots,
   slotButtons,
+  uniqueSuffix,
   waitForAvailability,
 } from './helpers'
+import type { EventTypeInput, GuestInput } from './helpers'
 
 test('second guest sees the taken slot and refreshed availability', async ({ browser }) => {
-  const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-  const eventType = {
+  const suffix = uniqueSuffix()
+  const eventType: EventTypeInput = {
     id: `e2e-conflict-${suffix}`,
     title: `E2E конфликт ${suffix}`,
     durationMinutes: 30,
+  }
+  const firstGuest: GuestInput = {
+    name: `Первый гость ${suffix}`,
+    email: `first-${suffix}@example.com`,
+  }
+  const secondGuest: GuestInput = {
+    name: `Второй гость ${suffix}`,
+    email: `second-${suffix}@example.com`,
   }
 
   const firstContext = await browser.newContext()
@@ -34,9 +45,7 @@ test('second guest sees the taken slot and refreshed availability', async ({ bro
   const slot = slotButtons(firstPage).first()
   const slotLabel = (await slot.innerText()).trim()
   await slot.click()
-  await firstPage.getByLabel('Имя').fill(`Первый гость ${suffix}`)
-  await firstPage.getByLabel('Email').fill(`first-${suffix}@example.com`)
-  await firstPage.getByRole('button', { name: 'Подтвердить бронирование' }).click()
+  await bookSlot(firstPage, firstGuest)
   await expect(firstPage.getByRole('heading', { name: 'Бронирование создано' })).toBeVisible()
   await expect(
     firstPage.getByText(`${dateWithoutWeekday(dateLabel)}, ${slotLabel} (${OWNER_TIME_ZONE})`, {
@@ -50,9 +59,7 @@ test('second guest sees the taken slot and refreshed availability', async ({ bro
   const slotsBeforeBooking = await slotButtons(secondPage).count()
 
   await staleSlot.click()
-  await secondPage.getByLabel('Имя').fill(`Второй гость ${suffix}`)
-  await secondPage.getByLabel('Email').fill(`second-${suffix}@example.com`)
-  await secondPage.getByRole('button', { name: 'Подтвердить бронирование' }).click()
+  await bookSlot(secondPage, secondGuest)
 
   await expect(secondPage.getByText('Это время уже занято. Выберите другой слот.')).toBeVisible()
   await expect(secondPage.getByRole('button', { name: slotLabel, exact: true })).toHaveCount(0)
