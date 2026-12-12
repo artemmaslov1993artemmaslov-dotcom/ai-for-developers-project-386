@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify'
-import type { Pool } from 'pg'
 import { validationError } from './apiErrors.ts'
-import { hasSqlState } from './databaseErrors.ts'
+import { EventTypeIdTakenError, type CalendarRepository } from './repository.ts'
 
 type EventTypeInput = {
   id: string
@@ -93,15 +92,17 @@ export function toEventType(row: EventTypeRow) {
   }
 }
 
-export function registerEventTypeRoutes(app: FastifyInstance, pool: Pool, clock: () => Date) {
-  app.get('/api/event-types', async () => {
-    const result = await pool.query<EventTypeRow>(`
-      SELECT id, title, description, duration_minutes, created_at
-      FROM event_types
-      ORDER BY created_at, id
-    `)
+const OWNER_ID = 1
 
-    return { items: result.rows.map(toEventType) }
+export function registerEventTypeRoutes(
+  app: FastifyInstance,
+  repository: CalendarRepository,
+  clock: () => Date,
+) {
+  app.get('/api/event-types', async () => {
+    const items = await repository.listEventTypes()
+
+    return { items: items.map(toEventType) }
   })
 
   app.post<{ Body: unknown }>('/api/event-types', async (request, reply) => {
@@ -115,18 +116,18 @@ export function registerEventTypeRoutes(app: FastifyInstance, pool: Pool, clock:
     const description = validation.data.description ?? null
 
     try {
-      const result = await pool.query<EventTypeRow>(
-        `
-          INSERT INTO event_types (id, owner_id, title, description, duration_minutes, created_at)
-          VALUES ($1, 1, $2, $3, $4, $5)
-          RETURNING id, title, description, duration_minutes, created_at
-        `,
-        [id, title, description, durationMinutes, clock().toISOString()],
-      )
+      const eventType = await repository.createEventType({
+        id,
+        ownerId: OWNER_ID,
+        title,
+        description,
+        durationMinutes,
+        createdAt: clock(),
+      })
 
-      return reply.status(201).send(toEventType(result.rows[0]))
+      return reply.status(201).send(toEventType(eventType))
     } catch (error) {
-      if (hasSqlState(error, '23505')) {
+      if (error instanceof EventTypeIdTakenError) {
         return reply.status(409).send({
           error: {
             code: 'EVENT_TYPE_ID_TAKEN',

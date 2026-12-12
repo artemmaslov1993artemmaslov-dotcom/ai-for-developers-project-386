@@ -3,6 +3,11 @@ dist/
 *.local
 .idea/
 
+# Local secrets
+.env
+.env.*
+!.env.example
+
 # Local agent skills
 .agents/
 skills-lock.json

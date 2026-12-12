@@ -1,5 +1,4 @@
 import type { FastifyInstance } from 'fastify'
-import type { Pool } from 'pg'
 import {
   eventTypeNotFound,
   slotNotBookable,
@@ -7,10 +6,14 @@ import {
   validationError,
 } from './apiErrors.ts'
 import { computeAvailabilityWindow } from './availability.ts'
-import { loadOwnerEventType, loadWeeklySchedule, type BookingRow } from './calendarContext.ts'
-import { hasSqlState } from './databaseErrors.ts'
 import { toEventType } from './eventTypes.ts'
 import type { EventTypeRow } from './eventTypes.ts'
+import {
+  SlotUnavailableError,
+  type BookingRow,
+  type CalendarRepository,
+  type UpcomingBookingRow,
+} from './repository.ts'
 
 type BookingInput = {
   eventTypeId: string
@@ -23,14 +26,6 @@ type BookingInput = {
 type ValidationResult =
   | { ok: true; data: BookingInput }
   | { ok: false; fields: Record<string, string> }
-
-type UpcomingBookingRow = BookingRow & {
-  event_type_id: string
-  event_type_title: string
-  event_type_description: string | null
-  event_type_duration_minutes: number
-  event_type_created_at: Date
-}
 
 const EVENT_TYPE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
@@ -132,32 +127,15 @@ function toUpcomingBooking(row: UpcomingBookingRow) {
   })
 }
 
-export function registerBookingRoutes(app: FastifyInstance, pool: Pool, clock: () => Date) {
+export function registerBookingRoutes(
+  app: FastifyInstance,
+  repository: CalendarRepository,
+  clock: () => Date,
+) {
   app.get('/api/bookings/upcoming', async () => {
-    const result = await pool.query<UpcomingBookingRow>(
-      `
-        SELECT
-          b.id,
-          b.start_at,
-          b.end_at,
-          b.guest_name,
-          b.guest_email,
-          b.guest_comment,
-          b.created_at,
-          e.id AS event_type_id,
-          e.title AS event_type_title,
-          e.description AS event_type_description,
-          e.duration_minutes AS event_type_duration_minutes,
-          e.created_at AS event_type_created_at
-        FROM bookings b
-        JOIN event_types e ON e.id = b.event_type_id AND e.owner_id = b.owner_id
-        WHERE b.end_at > $1
-        ORDER BY b.start_at, b.id
-      `,
-      [clock().toISOString()],
-    )
+    const items = await repository.listUpcomingBookings(clock())
 
-    return { items: result.rows.map(toUpcomingBooking) }
+    return { items: items.map(toUpcomingBooking) }
   })
 
   app.post<{ Body: unknown }>('/api/bookings', async (request, reply) => {
@@ -169,13 +147,13 @@ export function registerBookingRoutes(app: FastifyInstance, pool: Pool, clock: (
 
     const { eventTypeId, startAt, guestName, guestEmail, guestComment } = validation.data
 
-    const eventType = await loadOwnerEventType(pool, eventTypeId)
+    const eventType = await repository.findOwnerEventType(eventTypeId)
 
     if (!eventType) {
       return reply.status(404).send(eventTypeNotFound())
     }
 
-    const schedule = await loadWeeklySchedule(pool, eventType.owner_id)
+    const schedule = await repository.listWeeklySchedule(eventType.owner_id)
 
     const now = clock()
     const { days } = computeAvailabilityWindow({
@@ -193,28 +171,20 @@ export function registerBookingRoutes(app: FastifyInstance, pool: Pool, clock: (
     }
 
     try {
-      const result = await pool.query<BookingRow>(
-        `
-          INSERT INTO bookings
-            (owner_id, event_type_id, start_at, end_at, guest_name, guest_email, guest_comment, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-          RETURNING id, start_at, end_at, guest_name, guest_email, guest_comment, created_at
-        `,
-        [
-          eventType.owner_id,
-          eventType.id,
-          slot.startAt,
-          slot.endAt,
-          guestName,
-          guestEmail,
-          guestComment ?? null,
-          now.toISOString(),
-        ],
-      )
+      const booking = await repository.createBooking({
+        ownerId: eventType.owner_id,
+        eventTypeId: eventType.id,
+        startAt: new Date(slot.startAt),
+        endAt: new Date(slot.endAt),
+        guestName,
+        guestEmail,
+        guestComment: guestComment ?? null,
+        createdAt: now,
+      })
 
-      return reply.status(201).send(toBooking(result.rows[0], eventType))
+      return reply.status(201).send(toBooking(booking, eventType))
     } catch (error) {
-      if (hasSqlState(error, '23P01')) {
+      if (error instanceof SlotUnavailableError) {
         return reply.status(409).send(slotUnavailable())
       }
 

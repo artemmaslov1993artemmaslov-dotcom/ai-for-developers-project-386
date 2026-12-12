@@ -1,13 +1,7 @@
 import type { FastifyInstance } from 'fastify'
-import type { Pool } from 'pg'
 import { eventTypeNotFound } from './apiErrors.ts'
-import {
-  loadOwnerEventType,
-  loadWeeklySchedule,
-  type BookingIntervalRow,
-  type ScheduleRow,
-} from './calendarContext.ts'
 import { toEventType } from './eventTypes.ts'
+import type { CalendarRepository, ScheduleRow } from './repository.ts'
 import {
   addDays,
   formatLocalDate,
@@ -94,17 +88,21 @@ export function overlaps(existing: { start_at: Date; end_at: Date }, slot: Avail
   return existing.start_at.getTime() < endAt && startAt < existing.end_at.getTime()
 }
 
-export function registerAvailabilityRoutes(app: FastifyInstance, pool: Pool, clock: () => Date) {
+export function registerAvailabilityRoutes(
+  app: FastifyInstance,
+  repository: CalendarRepository,
+  clock: () => Date,
+) {
   app.get<{ Params: { eventTypeId: string } }>(
     '/api/event-types/:eventTypeId/availability',
     async (request, reply) => {
-      const eventType = await loadOwnerEventType(pool, request.params.eventTypeId)
+      const eventType = await repository.findOwnerEventType(request.params.eventTypeId)
 
       if (!eventType) {
         return reply.status(404).send(eventTypeNotFound())
       }
 
-      const schedule = await loadWeeklySchedule(pool, eventType.owner_id)
+      const schedule = await repository.listWeeklySchedule(eventType.owner_id)
 
       const now = clock()
       const timeZone = eventType.time_zone
@@ -115,15 +113,11 @@ export function registerAvailabilityRoutes(app: FastifyInstance, pool: Pool, clo
         durationMinutes: eventType.duration_minutes,
       })
 
-      const bookingsResult = await pool.query<BookingIntervalRow>(
-        `
-          SELECT start_at, end_at
-          FROM bookings
-          WHERE owner_id = $1 AND start_at < $2 AND end_at > $3
-        `,
-        [eventType.owner_id, windowEnd.toISOString(), windowStart.toISOString()],
+      const bookings = await repository.listBookingIntervals(
+        eventType.owner_id,
+        windowStart,
+        windowEnd,
       )
-      const bookings = bookingsResult.rows
 
       return {
         eventType: toEventType(eventType),

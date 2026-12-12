@@ -3,6 +3,7 @@ import { Pool } from 'pg'
 import { expect, inject } from 'vitest'
 import { buildApp } from '../app.ts'
 import { initializeDatabase } from '../database.ts'
+import { PostgresRepository } from '../postgresRepository.ts'
 import { resetDatabase } from './resetDatabase.ts'
 
 export type TestApp = {
@@ -21,7 +22,10 @@ export async function startTestApp(initialNow: string): Promise<TestApp> {
 
   await initializeDatabase(pool)
 
-  const app = buildApp({ pool, clock: () => now }, { logger: false })
+  const app = buildApp(
+    { repository: new PostgresRepository(pool), clock: () => now },
+    { logger: false },
+  )
   const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' })
 
   return {

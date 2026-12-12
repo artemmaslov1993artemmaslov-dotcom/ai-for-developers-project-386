@@ -1,0 +1,15 @@
+node_modules
+.git
+.github
+.idea
+.agents
+skills-lock.json
+api/tsp-output
+api/src/client
+web/dist
+playwright-report
+test-results
+docs
+e2e
+*.log
+CHANGELOG.md
