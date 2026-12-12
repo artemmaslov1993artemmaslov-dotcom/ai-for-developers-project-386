@@ -2,8 +2,10 @@ import { MantineProvider } from '@mantine/core'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
+
+const GENERATED_ID = '6f1c2b9e-3a4d-4f5a-8b7c-9d0e1f2a3b4c'
 
 function renderApp(initialEntry: string) {
   return render(
@@ -14,6 +16,10 @@ function renderApp(initialEntry: string) {
     </MantineProvider>,
   )
 }
+
+beforeEach(() => {
+  vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(GENERATED_ID)
+})
 
 afterEach(() => {
   cleanup()
@@ -222,7 +228,7 @@ describe('event type creation', () => {
   it('creates an event type through the SDK and shows confirmation', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse(201, {
-        id: 'team-call',
+        id: GENERATED_ID,
         title: 'Командный звонок',
         description: 'Обсудим текущие задачи.',
         durationMinutes: 30,
@@ -233,7 +239,6 @@ describe('event type creation', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), '  Командный звонок  ')
     await user.type(screen.getByLabelText('Описание'), '  Обсудим текущие задачи.  ')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
@@ -248,7 +253,7 @@ describe('event type creation', () => {
     expect(new URL(request.url).pathname).toBe('/api/event-types')
     expect(new URL(request.url).origin).toBe(window.location.origin)
     expect(await request.json()).toEqual({
-      id: 'team-call',
+      id: GENERATED_ID,
       title: 'Командный звонок',
       description: 'Обсудим текущие задачи.',
       durationMinutes: 30,
@@ -256,7 +261,6 @@ describe('event type creation', () => {
 
     await user.click(screen.getByRole('button', { name: 'Создать ещё' }))
     expect(screen.getByRole('heading', { name: 'Новый Тип мероприятия' })).toBeTruthy()
-    expect((screen.getByLabelText(/^Идентификатор/) as HTMLInputElement).value).toBe('')
     expect((screen.getByLabelText(/^Название/) as HTMLInputElement).value).toBe('')
   })
 
@@ -266,7 +270,6 @@ describe('event type creation', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'new')
     await user.type(screen.getByLabelText(/^Название/), '   ')
     const description = screen.getByLabelText('Описание')
     await user.click(description)
@@ -274,11 +277,6 @@ describe('event type creation', () => {
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '20')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
 
-    expect(
-      await screen.findByText(
-        'Используйте 3–50 строчных латинских букв, цифр и дефисов; new зарезервировано.',
-      ),
-    ).toBeTruthy()
     expect(screen.getByText('Название должно содержать от 1 до 100 символов.')).toBeTruthy()
     expect(screen.getByText('Описание должно содержать не более 1000 символов.')).toBeTruthy()
     expect(
@@ -293,7 +291,7 @@ describe('event type creation', () => {
         error: {
           code: 'VALIDATION_ERROR',
           message: 'Проверьте поля формы.',
-          fields: { id: 'Некорректный идентификатор.' },
+          fields: { title: 'Проверьте название.' },
         },
       }),
     )
@@ -301,24 +299,21 @@ describe('event type creation', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    const id = screen.getByLabelText(/^Идентификатор/) as HTMLInputElement
     const title = screen.getByLabelText(/^Название/) as HTMLInputElement
-    await user.type(id, 'team-call')
     await user.type(title, 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
 
-    expect(await screen.findByText('Некорректный идентификатор.')).toBeTruthy()
-    expect(id.value).toBe('team-call')
+    expect(await screen.findByText('Проверьте название.')).toBeTruthy()
     expect(title.value).toBe('Командный звонок')
-    expect(id.getAttribute('aria-invalid')).toBe('true')
+    expect(title.getAttribute('aria-invalid')).toBe('true')
     expect(
       (screen.getByRole('button', { name: 'Создать Тип мероприятия' }) as HTMLButtonElement)
         .disabled,
     ).toBe(false)
   })
 
-  it('shows a distinct error when the id is already taken', async () => {
+  it('shows an error when the generated id is already taken', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse(409, {
         error: {
@@ -332,13 +327,11 @@ describe('event type creation', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
 
     expect(await screen.findByText('Этот идентификатор уже занят.')).toBeTruthy()
-    expect(screen.getByText('Выберите другой идентификатор.')).toBeTruthy()
     expect((screen.getByLabelText(/^Название/) as HTMLInputElement).value).toBe('Командный звонок')
   })
 
@@ -358,7 +351,6 @@ describe('event type creation', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
@@ -383,7 +375,6 @@ describe('event type creation', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
 
@@ -397,7 +388,7 @@ describe('event type creation', () => {
 
     resolveRequest(
       jsonResponse(201, {
-        id: 'team-call',
+        id: GENERATED_ID,
         title: 'Командный звонок',
         durationMinutes: 30,
         createdAt: '2026-06-01T06:30:00.000Z',
@@ -412,7 +403,7 @@ describe('event type creation', () => {
     stubClipboard(writeText)
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse(201, {
-        id: 'team-call',
+        id: GENERATED_ID,
         title: 'Командный звонок',
         durationMinutes: 30,
         createdAt: '2026-06-01T06:30:00.000Z',
@@ -421,20 +412,19 @@ describe('event type creation', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
 
     const guestLink = await screen.findByRole('link', {
-      name: `${window.location.origin}/events/team-call`,
+      name: `${window.location.origin}/events/${GENERATED_ID}`,
     })
-    expect(guestLink.getAttribute('href')).toBe(`${window.location.origin}/events/team-call`)
+    expect(guestLink.getAttribute('href')).toBe(`${window.location.origin}/events/${GENERATED_ID}`)
 
     await user.click(screen.getByRole('button', { name: 'Скопировать ссылку' }))
 
     expect(await screen.findByText('Ссылка скопирована.')).toBeTruthy()
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/events/team-call`)
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/events/${GENERATED_ID}`)
   })
 
   it('keeps the guest link selectable when copying fails', async () => {
@@ -442,7 +432,7 @@ describe('event type creation', () => {
     stubClipboard(vi.fn<(text: string) => Promise<void>>().mockRejectedValue(new Error('denied')))
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse(201, {
-        id: 'team-call',
+        id: GENERATED_ID,
         title: 'Командный звонок',
         durationMinutes: 30,
         createdAt: '2026-06-01T06:30:00.000Z',
@@ -451,14 +441,13 @@ describe('event type creation', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
 
     expect(
       await screen.findByRole('link', {
-        name: `${window.location.origin}/events/team-call`,
+        name: `${window.location.origin}/events/${GENERATED_ID}`,
       }),
     ).toBeTruthy()
 
@@ -470,7 +459,7 @@ describe('event type creation', () => {
     expect(screen.queryByText('Ссылка скопирована.')).toBeNull()
     expect(
       screen.getByRole('link', {
-        name: `${window.location.origin}/events/team-call`,
+        name: `${window.location.origin}/events/${GENERATED_ID}`,
       }),
     ).toBeTruthy()
   })
@@ -759,7 +748,6 @@ describe('upcoming bookings', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
@@ -794,7 +782,7 @@ describe('full booking scenario', () => {
         return jsonResponse(200, { items: eventTypes })
       }
 
-      if (path === '/api/event-types/team-call/availability') {
+      if (path.startsWith('/api/event-types/') && path.endsWith('/availability')) {
         const days = Array.from({ length: 14 }, (_, index) => ({
           date: `2026-06-${String(index + 1).padStart(2, '0')}`,
           slots: [] as Array<{ startAt: string; endAt: string }>,
@@ -845,7 +833,6 @@ describe('full booking scenario', () => {
     const user = userEvent.setup()
     renderApp('/events/new')
 
-    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
     await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
     await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
     await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))

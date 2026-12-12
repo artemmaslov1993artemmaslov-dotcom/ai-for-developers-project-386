@@ -116,13 +116,10 @@ function HomePage() {
   )
 }
 
-function validateEventTypeForm(id: string, title: string, description: string, duration: string) {
+function validateEventTypeForm(title: string, description: string, duration: string) {
   const errors: Record<string, string> = {}
   const durationMinutes = Number(duration)
 
-  if (id.length < 3 || id.length > 50 || !/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(id) || id === 'new') {
-    errors.id = 'Используйте 3–50 строчных латинских букв, цифр и дефисов; new зарезервировано.'
-  }
   if (title.trim().length < 1 || title.trim().length > 100) {
     errors.title = 'Название должно содержать от 1 до 100 символов.'
   }
@@ -142,7 +139,6 @@ function validateEventTypeForm(id: string, title: string, description: string, d
 }
 
 function NewEventPage() {
-  const [id, setId] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [duration, setDuration] = useState('')
@@ -158,7 +154,7 @@ function NewEventPage() {
       return
     }
 
-    const validationErrors = validateEventTypeForm(id, title, description, duration)
+    const validationErrors = validateEventTypeForm(title, description, duration)
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
       setFormError(null)
@@ -171,7 +167,7 @@ function NewEventPage() {
 
     try {
       const result = await saveEventType({
-        id,
+        id: crypto.randomUUID(),
         title: title.trim(),
         description: description.trim() || undefined,
         durationMinutes: Number(duration),
@@ -187,6 +183,9 @@ function NewEventPage() {
         setErrors(apiError.fields ?? {})
 
         if (apiError.code === 'VALIDATION_ERROR') {
+          if (apiError.fields?.id) {
+            setFormError(apiError.fields.id)
+          }
           return
         }
         if (apiError.code === 'EVENT_TYPE_ID_TAKEN') {
@@ -205,7 +204,6 @@ function NewEventPage() {
 
   function createAnother() {
     setCreated(null)
-    setId('')
     setTitle('')
     setDescription('')
     setDuration('')
@@ -259,13 +257,6 @@ function NewEventPage() {
           <Stack>
             <Title order={1}>Новый Тип мероприятия</Title>
             {formError && <Alert color="red">{formError}</Alert>}
-            <TextInput
-              label="Идентификатор"
-              error={errors.id}
-              value={id}
-              onChange={(event) => setId(event.currentTarget.value)}
-              required
-            />
             <TextInput
               label="Название"
               error={errors.title}
@@ -787,16 +778,16 @@ function NotFoundPage() {
 
 function AppNavigation() {
   return (
-    <Group component="nav" gap="md" p="md" justify="center">
-      <Anchor component={Link} to="/events">
+    <Group component="nav" gap="sm" p="md" justify="center">
+      <Button component={Link} to="/events" variant="light" size="sm">
         Типы мероприятий
-      </Anchor>
-      <Anchor component={Link} to="/events/new">
+      </Button>
+      <Button component={Link} to="/events/new" variant="light" size="sm">
         Новый Тип мероприятия
-      </Anchor>
-      <Anchor component={Link} to="/bookings">
+      </Button>
+      <Button component={Link} to="/bookings" variant="light" size="sm">
         Бронирования
-      </Anchor>
+      </Button>
     </Group>
   )
 }

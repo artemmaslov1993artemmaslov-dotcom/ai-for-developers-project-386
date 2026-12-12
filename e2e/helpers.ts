@@ -8,7 +8,6 @@ const EMPTY_DAY_TEXT = 'На эту дату нет доступного вре�
 export const OWNER_TIME_ZONE = 'Europe/Moscow'
 
 export type EventTypeInput = {
-  id: string
   title: string
   description?: string
   durationMinutes: number
@@ -20,7 +19,7 @@ export type GuestInput = {
   comment?: string
 }
 
-/** Unique suffix so parallel E2E runs never clash on event type ids or guests. */
+/** Unique suffix so parallel E2E runs never clash on titles or guests. */
 export function uniqueSuffix() {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
@@ -76,7 +75,6 @@ export function dateWithoutWeekday(dateLabel: string) {
 
 export async function createEventType(page: Page, eventType: EventTypeInput) {
   await page.goto('/events/new')
-  await page.getByLabel('Идентификатор').fill(eventType.id)
   await page.getByLabel('Название').fill(eventType.title)
   if (eventType.description) {
     await page.getByLabel('Описание').fill(eventType.description)
@@ -85,7 +83,18 @@ export async function createEventType(page: Page, eventType: EventTypeInput) {
   await page.getByRole('button', { name: 'Создать Тип мероприятия' }).click()
 
   await expect(page.getByRole('heading', { name: 'Тип мероприятия создан' })).toBeVisible()
-  await expect(page.getByRole('link', { name: `/events/${eventType.id}` })).toBeVisible()
+
+  const guestLink = page.getByRole('link', { name: /\/events\// })
+  await expect(guestLink).toBeVisible()
+
+  const href = await guestLink.getAttribute('href')
+  const id = href ? new URL(href).pathname.split('/').filter(Boolean).pop() : undefined
+
+  if (!href || !id) {
+    throw new Error('Guest link was not generated')
+  }
+
+  return { id, href }
 }
 
 /** Fills the guest form for an already selected slot and submits the booking. */

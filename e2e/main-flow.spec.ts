@@ -14,7 +14,6 @@ import type { EventTypeInput, GuestInput } from './helpers'
 test('owner creates an event type and a guest books a free slot', async ({ page }) => {
   const suffix = uniqueSuffix()
   const eventType: EventTypeInput = {
-    id: `e2e-main-${suffix}`,
     title: `E2E звонок ${suffix}`,
     description: 'Основной сценарий',
     durationMinutes: 30,
@@ -25,9 +24,9 @@ test('owner creates an event type and a guest books a free slot', async ({ page 
     comment: `Комментарий ${suffix}`,
   } satisfies GuestInput
 
-  await createEventType(page, eventType)
+  const { id } = await createEventType(page, eventType)
 
-  await page.getByRole('link', { name: `/events/${eventType.id}` }).click()
+  await page.getByRole('link', { name: `/events/${id}` }).click()
   await expect(page.getByRole('heading', { name: eventType.title })).toBeVisible()
   await expect(page.getByText(`Часовой пояс: ${OWNER_TIME_ZONE}`)).toBeVisible()
   await waitForAvailability(page)

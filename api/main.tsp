@@ -19,6 +19,7 @@ model EventType {
 }
 
 model CreateEventTypeRequest {
+  @doc("UUID Типа мероприятия; генерируется клиентом.")
   id: string;
   title: string;
   description?: string;
@@ -121,6 +122,11 @@ op health(): Health;
 @get
 op listEventTypes(): EventTypeCatalog | InternalErrorResponse;
 
+@doc("""
+Возвращает 14 календарных дней в часовом поясе Владельца календаря (Europe/Moscow),
+начиная с сегодняшней даты. Слоты предлагаются по будням с 10:00 до 18:00 на сетке
+стартов каждые 30 минут; длительность слота равна durationMinutes Типа мероприятия.
+""")
 @route("/api/event-types/{eventTypeId}/availability")
 @get
 op getEventTypeAvailability(@path eventTypeId: string):

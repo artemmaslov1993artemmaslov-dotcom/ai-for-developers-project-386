@@ -14,7 +14,6 @@ import type { EventTypeInput, GuestInput } from './helpers'
 test('second guest sees the taken slot and refreshed availability', async ({ browser }) => {
   const suffix = uniqueSuffix()
   const eventType: EventTypeInput = {
-    id: `e2e-conflict-${suffix}`,
     title: `E2E конфликт ${suffix}`,
     durationMinutes: 30,
   }
@@ -29,16 +28,16 @@ test('second guest sees the taken slot and refreshed availability', async ({ bro
 
   const firstContext = await browser.newContext()
   const firstPage = await firstContext.newPage()
-  await createEventType(firstPage, eventType)
+  const { id } = await createEventType(firstPage, eventType)
 
   const secondContext = await browser.newContext()
   const secondPage = await secondContext.newPage()
 
   // Both pages load availability before anybody books, so the second page works
   // with a stale slot list by the time it tries to submit.
-  await firstPage.goto(`/events/${eventType.id}`)
+  await firstPage.goto(`/events/${id}`)
   await waitForAvailability(firstPage)
-  await secondPage.goto(`/events/${eventType.id}`)
+  await secondPage.goto(`/events/${id}`)
   await waitForAvailability(secondPage)
 
   const { dateLabel } = await selectDayWithSlots(firstPage, 2)
