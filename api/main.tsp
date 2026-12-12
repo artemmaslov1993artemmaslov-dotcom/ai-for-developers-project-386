@@ -29,6 +29,27 @@ model EventTypeCatalog {
   items: EventType[];
 }
 
+model Owner {
+  displayName: string;
+  timeZone: string;
+}
+
+model AvailabilitySlot {
+  startAt: utcDateTime;
+  endAt: utcDateTime;
+}
+
+model AvailabilityDay {
+  date: plainDate;
+  slots: AvailabilitySlot[];
+}
+
+model EventTypeAvailability {
+  eventType: EventType;
+  owner: Owner;
+  days: AvailabilityDay[];
+}
+
 model ApiError {
   code: string;
   message: string;
@@ -49,6 +70,11 @@ model EventTypeIdTakenResponse {
   @body body: ErrorResponse;
 }
 
+model EventTypeNotFoundResponse {
+  @statusCode statusCode: 404;
+  @body body: ErrorResponse;
+}
+
 model InternalErrorResponse {
   @statusCode statusCode: 500;
   @body body: ErrorResponse;
@@ -61,6 +87,13 @@ op health(): Health;
 @route("/api/event-types")
 @get
 op listEventTypes(): EventTypeCatalog | InternalErrorResponse;
+
+@route("/api/event-types/{eventTypeId}/availability")
+@get
+op getEventTypeAvailability(@path eventTypeId: string):
+  | EventTypeAvailability
+  | EventTypeNotFoundResponse
+  | InternalErrorResponse;
 
 @route("/api/event-types")
 @post

@@ -5,6 +5,7 @@ import {
   Card,
   Center,
   Container,
+  Group,
   Stack,
   Text,
   Textarea,
@@ -13,9 +14,49 @@ import {
 } from '@mantine/core'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, Route, Routes } from 'react-router-dom'
-import type { EventType } from '@calendar/api'
-import { loadEventTypes, saveEventType } from './api.ts'
+import { Link, Route, Routes, useParams } from 'react-router-dom'
+import type { AvailabilitySlot, EventType, EventTypeAvailability } from '@calendar/api'
+import { loadEventTypeAvailability, loadEventTypes, saveEventType } from './api.ts'
+
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+const longDateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+function parseLocalDate(date: string) {
+  return new Date(`${date}T00:00:00.000Z`)
+}
+
+function formatDateLabel(date: string) {
+  return dateFormatter.format(parseLocalDate(date))
+}
+
+function formatLongDate(date: string) {
+  return longDateFormatter.format(parseLocalDate(date))
+}
+
+function formatTime(instant: string, timeZone: string) {
+  return new Intl.DateTimeFormat('ru-RU', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone,
+  }).format(new Date(instant))
+}
+
+function formatSlot(slot: AvailabilitySlot, timeZone: string) {
+  return `${formatTime(slot.startAt, timeZone)}–${formatTime(slot.endAt, timeZone)}`
+}
 
 function HomePage() {
   return (
@@ -74,6 +115,7 @@ function NewEventPage() {
   const [pending, setPending] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -134,7 +176,26 @@ function NewEventPage() {
     setDuration('')
     setErrors({})
     setFormError(null)
+    setCopyStatus('idle')
   }
+
+  async function copyGuestLink() {
+    if (!created) {
+      return
+    }
+
+    try {
+      if (!navigator.clipboard) {
+        throw new Error('Clipboard is unavailable')
+      }
+      await navigator.clipboard.writeText(`${window.location.origin}/events/${created.id}`)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('failed')
+    }
+  }
+
+  const guestLink = created ? `${window.location.origin}/events/${created.id}` : ''
 
   return (
     <Container size="sm" py="xl">
@@ -142,7 +203,18 @@ function NewEventPage() {
         <Stack>
           <Title order={1}>Тип мероприятия создан</Title>
           <Text>{created.title} сохранён.</Text>
-          <Button onClick={createAnother}>Создать ещё</Button>
+          <Text>Ссылка для Гостей:</Text>
+          <Anchor href={guestLink}>{guestLink}</Anchor>
+          <Group>
+            <Button onClick={copyGuestLink}>Скопировать ссылку</Button>
+            <Button variant="light" onClick={createAnother}>
+              Создать ещё
+            </Button>
+          </Group>
+          {copyStatus === 'copied' && <Text>Ссылка скопирована.</Text>}
+          {copyStatus === 'failed' && (
+            <Text>Не удалось скопировать ссылку. Скопируйте её вручную.</Text>
+          )}
         </Stack>
       ) : (
         <form onSubmit={handleSubmit} noValidate>
@@ -248,9 +320,167 @@ function EventCatalogPage() {
                 </Title>
                 {item.description && <Text>{item.description}</Text>}
                 <Text>{item.durationMinutes} минут</Text>
+                <Button component={Link} to={`/events/${item.id}`} variant="light">
+                  Выбрать время
+                </Button>
               </Stack>
             </Card>
           ))
+        )}
+      </Stack>
+    </Container>
+  )
+}
+
+type AvailabilityState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'notFound' }
+  | { status: 'ready'; data: EventTypeAvailability }
+
+function GuestEventPage() {
+  const { eventTypeId = '' } = useParams()
+
+  return <GuestEventPageContent key={eventTypeId} eventTypeId={eventTypeId} />
+}
+
+function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
+  const [state, setState] = useState<AvailabilityState>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null)
+
+  useEffect(() => {
+    let active = true
+
+    void loadEventTypeAvailability(eventTypeId)
+      .then((result) => {
+        if (!active) {
+          return
+        }
+        if (result.data) {
+          setState({ status: 'ready', data: result.data })
+          return
+        }
+        if (
+          result.error &&
+          'error' in result.error &&
+          result.error.error.code === 'EVENT_TYPE_NOT_FOUND'
+        ) {
+          setState({ status: 'notFound' })
+          return
+        }
+        setState({ status: 'error' })
+      })
+      .catch(() => {
+        if (active) {
+          setState({ status: 'error' })
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [eventTypeId, attempt])
+
+  function retry() {
+    setState({ status: 'loading' })
+    setSelectedDate(null)
+    setSelectedSlot(null)
+    setAttempt((value) => value + 1)
+  }
+
+  if (state.status === 'loading') {
+    return (
+      <Container size="md" py="xl">
+        <Text role="status">Загрузка доступности…</Text>
+      </Container>
+    )
+  }
+
+  if (state.status === 'error') {
+    return (
+      <Container size="md" py="xl">
+        <Stack>
+          <Alert color="red">Не удалось загрузить доступность.</Alert>
+          <Button onClick={retry}>Повторить</Button>
+        </Stack>
+      </Container>
+    )
+  }
+
+  if (state.status === 'notFound') {
+    return (
+      <Container size="md" py="xl">
+        <Stack>
+          <Alert color="red">
+            <Text>Тип мероприятия не найден.</Text>
+          </Alert>
+          <Anchor component={Link} to="/events">
+            Вернуться в каталог
+          </Anchor>
+        </Stack>
+      </Container>
+    )
+  }
+
+  const { eventType, owner, days } = state.data
+  const timeZone = owner.timeZone
+  const selectedDay = selectedDate ? days.find((day) => day.date === selectedDate) : undefined
+  const totalSlots = days.reduce((total, day) => total + day.slots.length, 0)
+
+  return (
+    <Container size="md" py="xl">
+      <Stack>
+        <Title order={1}>{eventType.title}</Title>
+        {eventType.description && <Text>{eventType.description}</Text>}
+        <Text>{eventType.durationMinutes} минут</Text>
+        <Text>{owner.displayName}</Text>
+        <Text>Часовой пояс: {timeZone}</Text>
+        <Title order={2} size="h3">
+          Выберите дату
+        </Title>
+        {totalSlots === 0 && <Text>В ближайшие 14 дней нет доступного времени.</Text>}
+        <Group>
+          {days.map((day) => (
+            <Button
+              key={day.date}
+              variant={day.date === selectedDate ? 'filled' : 'light'}
+              onClick={() => {
+                setSelectedDate(day.date)
+                setSelectedSlot(null)
+              }}
+            >
+              {formatDateLabel(day.date)}
+            </Button>
+          ))}
+        </Group>
+        {selectedDay && (
+          <Stack>
+            <Title order={2} size="h3">
+              Время на {formatLongDate(selectedDay.date)}
+            </Title>
+            {selectedDay.slots.length === 0 ? (
+              <Text>На эту дату нет доступного времени.</Text>
+            ) : (
+              <Group>
+                {selectedDay.slots.map((slot) => (
+                  <Button
+                    key={slot.startAt}
+                    variant={slot.startAt === selectedSlot?.startAt ? 'filled' : 'light'}
+                    onClick={() => setSelectedSlot(slot)}
+                  >
+                    {formatSlot(slot, timeZone)}
+                  </Button>
+                ))}
+              </Group>
+            )}
+          </Stack>
+        )}
+        {selectedDay && selectedSlot && (
+          <Alert color="blue">
+            {`Вы выбрали ${formatLongDate(selectedDay.date)}, ${formatSlot(selectedSlot, timeZone)} (${timeZone})`}
+          </Alert>
         )}
       </Stack>
     </Container>
@@ -278,6 +508,7 @@ function App() {
       <Route path="/" element={<HomePage />} />
       <Route path="/events" element={<EventCatalogPage />} />
       <Route path="/events/new" element={<NewEventPage />} />
+      <Route path="/events/:eventTypeId" element={<GuestEventPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
