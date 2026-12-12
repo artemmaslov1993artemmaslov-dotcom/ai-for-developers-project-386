@@ -25,3 +25,21 @@ export function eventTypeNotFound() {
     },
   }
 }
+
+export function slotNotBookable() {
+  return {
+    error: {
+      code: 'SLOT_NOT_BOOKABLE',
+      message: 'Выбранное время недоступно для записи.',
+    },
+  }
+}
+
+export function slotUnavailable() {
+  return {
+    error: {
+      code: 'SLOT_UNAVAILABLE',
+      message: 'Это время уже занято.',
+    },
+  }
+}

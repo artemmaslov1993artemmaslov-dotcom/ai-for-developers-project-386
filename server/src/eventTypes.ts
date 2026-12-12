@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import { validationError } from './apiErrors.ts'
+import { hasSqlState } from './databaseErrors.ts'
 
 type EventTypeInput = {
   id: string
@@ -80,10 +81,6 @@ function validateEventType(body: unknown): ValidationResult {
       durationMinutes: durationMinutes as number,
     },
   }
-}
-
-function hasSqlState(error: unknown, code: string) {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
 export function toEventType(row: EventTypeRow) {

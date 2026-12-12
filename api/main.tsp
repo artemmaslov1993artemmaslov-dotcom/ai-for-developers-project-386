@@ -50,6 +50,25 @@ model EventTypeAvailability {
   days: AvailabilityDay[];
 }
 
+model Booking {
+  id: string;
+  eventType: EventType;
+  startAt: utcDateTime;
+  endAt: utcDateTime;
+  guestName: string;
+  guestEmail: string;
+  guestComment?: string;
+  createdAt: utcDateTime;
+}
+
+model CreateBookingRequest {
+  eventTypeId: string;
+  startAt: utcDateTime;
+  guestName: string;
+  guestEmail: string;
+  guestComment?: string;
+}
+
 model ApiError {
   code: string;
   message: string;
@@ -72,6 +91,16 @@ model EventTypeIdTakenResponse {
 
 model EventTypeNotFoundResponse {
   @statusCode statusCode: 404;
+  @body body: ErrorResponse;
+}
+
+model SlotUnavailableResponse {
+  @statusCode statusCode: 409;
+  @body body: ErrorResponse;
+}
+
+model SlotNotBookableResponse {
+  @statusCode statusCode: 422;
   @body body: ErrorResponse;
 }
 
@@ -101,3 +130,14 @@ op createEventType(@body body: CreateEventTypeRequest): {
   @statusCode statusCode: 201;
   @body body: EventType;
 } | ValidationErrorResponse | EventTypeIdTakenResponse | InternalErrorResponse;
+
+@route("/api/bookings")
+@post
+op createBooking(@body body: CreateBookingRequest): {
+  @statusCode statusCode: 201;
+  @body body: Booking;
+} | ValidationErrorResponse
+  | EventTypeNotFoundResponse
+  | SlotUnavailableResponse
+  | SlotNotBookableResponse
+  | InternalErrorResponse;
