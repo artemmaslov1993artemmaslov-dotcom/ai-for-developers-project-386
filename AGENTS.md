@@ -1,13 +1,13 @@
 # AGENTS.md
 
-Учебный проект Хекслета «Календарь звонков»: сервис бронирования мероприятий (аналог Calendly). На текущем шаге собран только каркас, функциональности пока нет.
+Учебный проект Хекслета «Календарь звонков»: сервис бронирования мероприятий (аналог Calendly). MVP реализован: Владелец календаря создаёт Тип мероприятия, Гость выбирает свободный слот в ближайших 14 днях и оформляет Бронирование без регистрации.
 
 ## Устройство
 
 Монорепозиторий, npm workspaces:
 
 - `api/` — контракт API на TypeSpec (`main.tsp`) → OpenAPI (`tsp compile`) → клиентский SDK (`@hey-api/openapi-ts`). Генерация: `mise run generate`. Артефакты `api/tsp-output/` и `api/src/client/` в git не коммитятся.
-- `server/` — бекенд на Fastify, Node.js 24 запускает TypeScript напрямую (только erasable syntax). Точка входа `src/index.ts`, приложение `src/app.ts`, тесты `src/*.test.ts` (Vitest).
+- `server/` — бекенд на Fastify и PostgreSQL, Node.js 24 запускает TypeScript напрямую (только erasable syntax). Точка входа `src/index.ts`, приложение `src/app.ts`, тесты `src/*.test.ts` (Vitest). Строка подключения — в `DATABASE_URL`; миграции из `server/migrations/` применяются при старте. Серверные тесты поднимают PostgreSQL через Testcontainers, поэтому нужен запущенный Docker.
 - `web/` — фронтенд Vite + React + Mantine. Dev-сервер проксирует `/api` на `localhost:3000`. API вызывается только через сгенерированный SDK из `@calendar/api`.
 
 ## Команды
