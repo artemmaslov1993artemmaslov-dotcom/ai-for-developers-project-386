@@ -326,6 +326,42 @@ describe('booking creation HTTP API', () => {
     expect(stored.rowCount).toBe(1)
   })
 
+  it('returns SLOT_UNAVAILABLE for a partial overlap from another event type', async () => {
+    await testApp.createEventType('long-call', 60)
+    await testApp.createEventType('team-call', 30)
+
+    expect(
+      (
+        await postBooking(
+          validBooking({
+            eventTypeId: 'long-call',
+            startAt: '2026-06-01T07:00:00.000Z',
+          }),
+        )
+      ).response.status,
+    ).toBe(201)
+
+    const { response, body } = await postBooking(
+      validBooking({
+        eventTypeId: 'team-call',
+        startAt: '2026-06-01T07:30:00.000Z',
+        guestName: 'Борис',
+        guestEmail: 'boris@example.com',
+      }),
+    )
+
+    expect(response.status).toBe(409)
+    expect(body).toEqual({
+      error: {
+        code: 'SLOT_UNAVAILABLE',
+        message: 'Это время уже занято.',
+      },
+    })
+
+    const stored = await pool.query<{ event_type_id: string }>('SELECT event_type_id FROM bookings')
+    expect(stored.rows).toEqual([{ event_type_id: 'long-call' }])
+  })
+
   it('allows a start exactly at the end of an existing booking', async () => {
     await testApp.createEventType('team-call', 30)
 
