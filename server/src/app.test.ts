@@ -259,4 +259,41 @@ describe('event types HTTP API', () => {
       },
     })
   })
+
+  it.each(['application/x-www-form-urlencoded', 'application/xml'])(
+    'returns a unified validation error for unsupported content type %s',
+    async (contentType) => {
+      const response = await fetch(`${baseUrl}/api/event-types`, {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body: 'id=team-call',
+      })
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Проверьте поля формы.',
+          fields: { body: 'Поддерживается только application/json.' },
+        },
+      })
+    },
+  )
+
+  it('returns a unified validation error for a body above the size limit', async () => {
+    const response = await fetch(`${baseUrl}/api/event-types`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'team-call', title: 'a'.repeat(1024 * 1024) }),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Проверьте поля формы.',
+        fields: { body: 'Тело запроса слишком большое.' },
+      },
+    })
+  })
 })
