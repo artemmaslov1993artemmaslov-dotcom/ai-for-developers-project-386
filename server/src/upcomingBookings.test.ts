@@ -215,6 +215,46 @@ describe('upcoming bookings HTTP API', () => {
     }
   })
 
+  it('runs the full event type to booking flow over HTTP', async () => {
+    now = new Date('2026-06-01T06:30:00.000Z')
+
+    const createdResponse = await fetch(`${baseUrl}/api/event-types`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'team-call', title: 'Командный звонок', durationMinutes: 30 }),
+    })
+    expect(createdResponse.status).toBe(201)
+
+    const availabilityResponse = await fetch(`${baseUrl}/api/event-types/team-call/availability`)
+    const availability = (await availabilityResponse.json()) as {
+      days: Array<{ date: string; slots: Array<{ startAt: string; endAt: string }> }>
+    }
+    expect(availability.days[0].date).toBe('2026-06-01')
+    const slot = availability.days[0].slots[0]
+    expect(slot).toEqual({
+      startAt: '2026-06-01T07:00:00.000Z',
+      endAt: '2026-06-01T07:30:00.000Z',
+    })
+
+    const bookingResponse = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        eventTypeId: 'team-call',
+        startAt: slot.startAt,
+        guestName: 'Анна',
+        guestEmail: 'anna@example.com',
+        guestComment: 'Обсудим проект.',
+      }),
+    })
+    expect(bookingResponse.status).toBe(201)
+    const booking = (await bookingResponse.json()) as Booking
+
+    const { body } = await getUpcoming()
+
+    expect(body.items).toEqual([booking])
+  })
+
   it('shows exactly one booking after a parallel race for the same slot', async () => {
     await createEventType('team-call', 30)
     now = new Date('2026-06-01T06:30:00.000Z')
