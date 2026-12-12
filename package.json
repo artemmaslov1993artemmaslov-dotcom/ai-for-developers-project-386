@@ -14,6 +14,7 @@
     "dev:web": "npm run dev --workspace @calendar/web",
     "build": "npm run build --workspace @calendar/web",
     "test": "npm test --workspaces --if-present",
+    "test:e2e": "playwright test",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
@@ -21,6 +22,7 @@
     "format:check": "oxfmt --check ."
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "typescript": "~5.9.3"

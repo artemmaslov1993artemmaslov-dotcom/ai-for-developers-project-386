@@ -28,6 +28,11 @@ description = "Run tests"
 depends = ["generate"]
 run = "npm test"
 
+[tasks.test-e2e]
+description = "Run browser E2E tests (real Fastify server, PostgreSQL container and Vite)"
+depends = ["generate"]
+run = "npm run test:e2e"
+
 [tasks.lint]
 description = "Run linter and format check"
 run = ["npm run lint", "npm run format:check"]
@@ -38,6 +43,6 @@ depends = ["generate"]
 run = "npm run typecheck"
 
 [tasks.check]
-description = "Run all checks: lint, format, types, tests"
+description = "Run all checks: lint, format, types, tests, E2E"
 depends = ["generate"]
-run = ["npm run lint", "npm run format:check", "npm run typecheck", "npm test"]
+run = ["npm run lint", "npm run format:check", "npm run typecheck", "npm test", "npm run test:e2e"]

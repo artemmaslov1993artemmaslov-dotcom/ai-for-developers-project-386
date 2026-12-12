@@ -14,3 +14,7 @@ api/src/client/
 # Logs
 *.log
 npm-debug.log*
+
+# Playwright reports and artifacts
+playwright-report/
+test-results/
