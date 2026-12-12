@@ -3,6 +3,7 @@ import type { FastifyError, FastifyServerOptions } from 'fastify'
 import type { Pool } from 'pg'
 import { internalError, validationError } from './apiErrors.ts'
 import { registerAvailabilityRoutes } from './availability.ts'
+import { registerBookingRoutes } from './bookings.ts'
 import { registerEventTypeRoutes } from './eventTypes.ts'
 
 type AppDependencies = {
@@ -34,6 +35,7 @@ export function buildApp(
 
   registerEventTypeRoutes(app, dependencies.pool, dependencies.clock)
   registerAvailabilityRoutes(app, dependencies.pool, dependencies.clock)
+  registerBookingRoutes(app, dependencies.pool, dependencies.clock)
 
   app.addHook('onClose', async () => {
     await dependencies.pool.end()

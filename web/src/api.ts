@@ -1,8 +1,17 @@
-import { createEventType, getEventTypeAvailability, listEventTypes } from '@calendar/api'
-import type { CreateEventTypeRequest } from '@calendar/api'
+import {
+  createBooking,
+  createEventType,
+  getEventTypeAvailability,
+  listEventTypes,
+} from '@calendar/api'
+import type { CreateBookingRequest, CreateEventTypeRequest } from '@calendar/api'
 
 export function saveEventType(body: CreateEventTypeRequest) {
   return createEventType({ baseUrl: window.location.origin, body })
+}
+
+export function saveBooking(body: CreateBookingRequest) {
+  return createBooking({ baseUrl: window.location.origin, body })
 }
 
 export function loadEventTypes() {

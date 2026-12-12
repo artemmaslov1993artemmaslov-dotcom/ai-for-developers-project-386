@@ -3,14 +3,32 @@ import type { Pool } from 'pg'
 import { eventTypeNotFound } from './apiErrors.ts'
 import { toEventType } from './eventTypes.ts'
 import type { EventTypeRow } from './eventTypes.ts'
+import {
+  addDays,
+  formatLocalDate,
+  isoWeekday,
+  localDate,
+  parseLocalTime,
+  zonedTimeToUtc,
+} from './timeZone.ts'
 
 const GRID_MINUTES = 30
 const WINDOW_DAYS = 14
 
-type LocalDate = {
-  year: number
-  month: number
-  day: number
+export type ScheduleRow = {
+  weekday: number
+  start_local: string
+  end_local: string
+}
+
+export type AvailabilitySlot = {
+  startAt: string
+  endAt: string
+}
+
+export type AvailabilityDay = {
+  date: string
+  slots: AvailabilitySlot[]
 }
 
 type OwnerEventTypeRow = EventTypeRow & {
@@ -19,97 +37,73 @@ type OwnerEventTypeRow = EventTypeRow & {
   time_zone: string
 }
 
-type ScheduleRow = {
-  weekday: number
-  start_local: string
-  end_local: string
-}
-
 type BookingRow = {
   start_at: Date
   end_at: Date
 }
 
-type LocalTimeParts = LocalDate & {
-  hour: number
-  minute: number
-  second: number
+type AvailabilityWindowOptions = {
+  now: Date
+  timeZone: string
+  schedule: ScheduleRow[]
+  durationMinutes: number
 }
 
-function localTimeParts(date: Date, timeZone: string): LocalTimeParts {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
-  const parts = formatter.formatToParts(date)
-  const values = new Map(parts.map((part) => [part.type, part.value]))
+export function computeAvailabilityWindow({
+  now,
+  timeZone,
+  schedule,
+  durationMinutes,
+}: AvailabilityWindowOptions) {
+  const scheduleByWeekday = new Map(schedule.map((row) => [row.weekday, row]))
+  const today = localDate(now, timeZone)
+  const windowStart = zonedTimeToUtc(today, 0, 0, timeZone)
+  const windowEnd = zonedTimeToUtc(addDays(today, WINDOW_DAYS), 0, 0, timeZone)
+  const durationMilliseconds = durationMinutes * 60_000
+  const days: AvailabilityDay[] = []
 
-  return {
-    year: Number(values.get('year')),
-    month: Number(values.get('month')),
-    day: Number(values.get('day')),
-    hour: Number(values.get('hour')),
-    minute: Number(values.get('minute')),
-    second: Number(values.get('second')),
+  for (let offset = 0; offset < WINDOW_DAYS; offset += 1) {
+    const date = addDays(today, offset)
+    const workday = scheduleByWeekday.get(isoWeekday(date))
+    const slots: AvailabilitySlot[] = []
+
+    if (workday) {
+      const start = parseLocalTime(workday.start_local)
+      const end = parseLocalTime(workday.end_local)
+      const workStart = zonedTimeToUtc(date, start.hour, start.minute, timeZone).getTime()
+      const workEnd = zonedTimeToUtc(date, end.hour, end.minute, timeZone).getTime()
+
+      for (
+        let startAt = workStart;
+        startAt + durationMilliseconds <= workEnd;
+        startAt += GRID_MINUTES * 60_000
+      ) {
+        const endAt = startAt + durationMilliseconds
+
+        if (
+          startAt > now.getTime() &&
+          startAt >= windowStart.getTime() &&
+          endAt <= windowEnd.getTime()
+        ) {
+          slots.push({
+            startAt: new Date(startAt).toISOString(),
+            endAt: new Date(endAt).toISOString(),
+          })
+        }
+      }
+    }
+
+    days.push({ date: formatLocalDate(date), slots })
   }
+
+  return { windowStart, windowEnd, days }
 }
 
-function timeZoneOffsetMilliseconds(date: Date, timeZone: string) {
-  const parts = localTimeParts(date, timeZone)
-  const asUtc = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second,
-  )
+export function overlaps(existing: { start_at: Date; end_at: Date }, slot: AvailabilitySlot) {
+  const startAt = new Date(slot.startAt).getTime()
+  const endAt = new Date(slot.endAt).getTime()
 
-  return asUtc - Math.floor(date.getTime() / 1000) * 1000
-}
-
-function zonedTimeToUtc(date: LocalDate, hour: number, minute: number, timeZone: string) {
-  const utcGuess = Date.UTC(date.year, date.month - 1, date.day, hour, minute)
-  const firstGuess = utcGuess - timeZoneOffsetMilliseconds(new Date(utcGuess), timeZone)
-  const adjusted = utcGuess - timeZoneOffsetMilliseconds(new Date(firstGuess), timeZone)
-
-  return new Date(adjusted)
-}
-
-function localDate(date: Date, timeZone: string): LocalDate {
-  const { year, month, day } = localTimeParts(date, timeZone)
-  return { year, month, day }
-}
-
-function addDays(date: LocalDate, days: number): LocalDate {
-  const shifted = new Date(Date.UTC(date.year, date.month - 1, date.day + days))
-  return {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth() + 1,
-    day: shifted.getUTCDate(),
-  }
-}
-
-function isoWeekday(date: LocalDate) {
-  const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay()
-  return weekday === 0 ? 7 : weekday
-}
-
-function formatLocalDate(date: LocalDate) {
-  const month = String(date.month).padStart(2, '0')
-  const day = String(date.day).padStart(2, '0')
-  return `${date.year}-${month}-${day}`
-}
-
-function parseLocalTime(value: string) {
-  const [hour, minute] = value.split(':').map(Number)
-  return { hour, minute }
+  return existing.start_at.getTime() < endAt && startAt < existing.end_at.getTime()
 }
 
 export function registerAvailabilityRoutes(app: FastifyInstance, pool: Pool, clock: () => Date) {
@@ -147,13 +141,15 @@ export function registerAvailabilityRoutes(app: FastifyInstance, pool: Pool, clo
         `,
         [eventType.owner_id],
       )
-      const scheduleByWeekday = new Map(scheduleResult.rows.map((row) => [row.weekday, row]))
 
       const now = clock()
       const timeZone = eventType.time_zone
-      const today = localDate(now, timeZone)
-      const windowStart = zonedTimeToUtc(today, 0, 0, timeZone)
-      const windowEnd = zonedTimeToUtc(addDays(today, WINDOW_DAYS), 0, 0, timeZone)
+      const { windowStart, windowEnd, days } = computeAvailabilityWindow({
+        now,
+        timeZone,
+        schedule: scheduleResult.rows,
+        durationMinutes: eventType.duration_minutes,
+      })
 
       const bookingsResult = await pool.query<BookingRow>(
         `
@@ -164,51 +160,14 @@ export function registerAvailabilityRoutes(app: FastifyInstance, pool: Pool, clo
         [eventType.owner_id, windowEnd.toISOString(), windowStart.toISOString()],
       )
       const bookings = bookingsResult.rows
-      const durationMilliseconds = eventType.duration_minutes * 60_000
-      const days = []
-
-      for (let offset = 0; offset < WINDOW_DAYS; offset += 1) {
-        const date = addDays(today, offset)
-        const schedule = scheduleByWeekday.get(isoWeekday(date))
-        const slots = []
-
-        if (schedule) {
-          const start = parseLocalTime(schedule.start_local)
-          const end = parseLocalTime(schedule.end_local)
-          const workStart = zonedTimeToUtc(date, start.hour, start.minute, timeZone).getTime()
-          const workEnd = zonedTimeToUtc(date, end.hour, end.minute, timeZone).getTime()
-
-          for (
-            let startAt = workStart;
-            startAt + durationMilliseconds <= workEnd;
-            startAt += GRID_MINUTES * 60_000
-          ) {
-            const endAt = startAt + durationMilliseconds
-            const overlapsBooking = bookings.some(
-              (booking) => booking.start_at.getTime() < endAt && startAt < booking.end_at.getTime(),
-            )
-
-            if (
-              startAt > now.getTime() &&
-              startAt >= windowStart.getTime() &&
-              endAt <= windowEnd.getTime() &&
-              !overlapsBooking
-            ) {
-              slots.push({
-                startAt: new Date(startAt).toISOString(),
-                endAt: new Date(endAt).toISOString(),
-              })
-            }
-          }
-        }
-
-        days.push({ date: formatLocalDate(date), slots })
-      }
 
       return {
         eventType: toEventType(eventType),
         owner: { displayName: eventType.display_name, timeZone },
-        days,
+        days: days.map((day) => ({
+          date: day.date,
+          slots: day.slots.filter((slot) => !bookings.some((booking) => overlaps(booking, slot))),
+        })),
       }
     },
   )
