@@ -50,30 +50,6 @@ async function runMigrations(pool: Pool) {
   }
 }
 
-export async function seedOwner(pool: Pool) {
-  await pool.query(`
-    INSERT INTO owner_profile (id, display_name, time_zone)
-    VALUES (1, 'Владелец календаря', 'Europe/Moscow')
-    ON CONFLICT (id) DO NOTHING
-  `)
-}
-
-export async function seedWeeklySchedule(pool: Pool) {
-  await pool.query(`
-    INSERT INTO weekly_schedule (owner_id, weekday, start_local, end_local)
-    VALUES
-      (1, 1, '10:00', '18:00'),
-      (1, 2, '10:00', '18:00'),
-      (1, 3, '10:00', '18:00'),
-      (1, 4, '10:00', '18:00'),
-      (1, 5, '10:00', '18:00')
-    ON CONFLICT (owner_id, weekday)
-    DO UPDATE SET start_local = EXCLUDED.start_local, end_local = EXCLUDED.end_local
-  `)
-}
-
 export async function initializeDatabase(pool: Pool) {
   await runMigrations(pool)
-  await seedOwner(pool)
-  await seedWeeklySchedule(pool)
 }
