@@ -15,8 +15,8 @@ import {
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Route, Routes, useParams } from 'react-router-dom'
-import type { AvailabilitySlot, EventType, EventTypeAvailability } from '@calendar/api'
-import { loadEventTypeAvailability, loadEventTypes, saveEventType } from './api.ts'
+import type { AvailabilitySlot, Booking, EventType, EventTypeAvailability } from '@calendar/api'
+import { loadEventTypeAvailability, loadEventTypes, saveBooking, saveEventType } from './api.ts'
 
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
   weekday: 'short',
@@ -56,6 +56,33 @@ function formatTime(instant: string, timeZone: string) {
 
 function formatSlot(slot: AvailabilitySlot, timeZone: string) {
   return `${formatTime(slot.startAt, timeZone)}–${formatTime(slot.endAt, timeZone)}`
+}
+
+function formatInstantDate(instant: string, timeZone: string) {
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone,
+  }).format(new Date(instant))
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
+
+function validateGuestForm(name: string, email: string, comment: string) {
+  const errors: Record<string, string> = {}
+
+  if (name.trim().length < 1 || name.trim().length > 100) {
+    errors.guestName = 'Имя должно содержать от 1 до 100 символов.'
+  }
+  if (email.trim().length > 254 || !EMAIL_PATTERN.test(email.trim())) {
+    errors.guestEmail = 'Укажите корректный email.'
+  }
+  if (comment.trim().length > 1000) {
+    errors.guestComment = 'Комментарий должен содержать не более 1000 символов.'
+  }
+
+  return errors
 }
 
 function HomePage() {
@@ -349,6 +376,15 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
   const [attempt, setAttempt] = useState(0)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null)
+  const [guestName, setGuestName] = useState('')
+  const [guestEmail, setGuestEmail] = useState('')
+  const [guestComment, setGuestComment] = useState('')
+  const [guestErrors, setGuestErrors] = useState<Record<string, string>>({})
+  const [bookingError, setBookingError] = useState<string | null>(null)
+  const [booking, setBooking] = useState<Booking | null>(null)
+  const [bookingPending, setBookingPending] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -390,6 +426,109 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
     setAttempt((value) => value + 1)
   }
 
+  async function refreshAvailability() {
+    setRefreshing(true)
+    setRefreshFailed(false)
+
+    try {
+      const result = await loadEventTypeAvailability(eventTypeId)
+
+      if (result.data) {
+        setState({ status: 'ready', data: result.data })
+        return
+      }
+      if (
+        result.error &&
+        'error' in result.error &&
+        result.error.error.code === 'EVENT_TYPE_NOT_FOUND'
+      ) {
+        setState({ status: 'notFound' })
+        return
+      }
+      setRefreshFailed(true)
+    } catch {
+      setRefreshFailed(true)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  async function handleBooking(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (bookingPending || !selectedSlot) {
+      return
+    }
+
+    const validationErrors = validateGuestForm(guestName, guestEmail, guestComment)
+    if (Object.keys(validationErrors).length > 0) {
+      setGuestErrors(validationErrors)
+      setBookingError(null)
+      return
+    }
+
+    setBookingPending(true)
+    setGuestErrors({})
+    setBookingError(null)
+
+    try {
+      const result = await saveBooking({
+        eventTypeId,
+        startAt: selectedSlot.startAt,
+        guestName: guestName.trim(),
+        guestEmail: guestEmail.trim(),
+        guestComment: guestComment.trim() || undefined,
+      })
+
+      if (result.data) {
+        setBooking(result.data)
+        return
+      }
+
+      if (result.error && 'error' in result.error) {
+        const apiError = result.error.error
+
+        if (apiError.code === 'VALIDATION_ERROR') {
+          setGuestErrors(apiError.fields ?? {})
+          return
+        }
+        if (apiError.code === 'SLOT_UNAVAILABLE' || apiError.code === 'SLOT_NOT_BOOKABLE') {
+          setSelectedSlot(null)
+          setBookingError(
+            apiError.code === 'SLOT_UNAVAILABLE'
+              ? 'Это время уже занято. Выберите другой слот.'
+              : 'Это время больше не доступно для записи. Выберите другой слот.',
+          )
+          await refreshAvailability()
+          return
+        }
+        if (apiError.code === 'EVENT_TYPE_NOT_FOUND') {
+          setState({ status: 'notFound' })
+          return
+        }
+      }
+
+      setBookingError('Не удалось создать Бронирование. Попробуйте ещё раз.')
+    } catch {
+      setBookingError('Не удалось создать Бронирование. Попробуйте ещё раз.')
+    } finally {
+      setBookingPending(false)
+    }
+  }
+
+  function startOver() {
+    setBooking(null)
+    setSelectedDate(null)
+    setSelectedSlot(null)
+    setGuestName('')
+    setGuestEmail('')
+    setGuestComment('')
+    setGuestErrors({})
+    setBookingError(null)
+    setRefreshFailed(false)
+    void refreshAvailability()
+  }
+
   if (state.status === 'loading') {
     return (
       <Container size="md" py="xl">
@@ -426,6 +565,22 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
 
   const { eventType, owner, days } = state.data
   const timeZone = owner.timeZone
+
+  if (booking) {
+    return (
+      <Container size="md" py="xl">
+        <Stack>
+          <Title order={1}>Бронирование создано</Title>
+          <Text>{booking.eventType.title}</Text>
+          <Text>
+            {`${formatInstantDate(booking.startAt, timeZone)}, ${formatSlot(booking, timeZone)} (${timeZone})`}
+          </Text>
+          <Button onClick={startOver}>Выбрать другое время</Button>
+        </Stack>
+      </Container>
+    )
+  }
+
   const selectedDay = selectedDate ? days.find((day) => day.date === selectedDate) : undefined
   const totalSlots = days.reduce((total, day) => total + day.slots.length, 0)
 
@@ -437,6 +592,14 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
         <Text>{eventType.durationMinutes} минут</Text>
         <Text>{owner.displayName}</Text>
         <Text>Часовой пояс: {timeZone}</Text>
+        {bookingError && <Alert color="red">{bookingError}</Alert>}
+        {refreshFailed && (
+          <Stack gap="xs">
+            <Alert color="red">Не удалось обновить доступность.</Alert>
+            <Button onClick={refreshAvailability}>Повторить</Button>
+          </Stack>
+        )}
+        {refreshing && <Text role="status">Обновление доступности…</Text>}
         <Title order={2} size="h3">
           Выберите дату
         </Title>
@@ -446,6 +609,7 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
             <Button
               key={day.date}
               variant={day.date === selectedDate ? 'filled' : 'light'}
+              disabled={bookingPending}
               onClick={() => {
                 setSelectedDate(day.date)
                 setSelectedSlot(null)
@@ -468,6 +632,7 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
                   <Button
                     key={slot.startAt}
                     variant={slot.startAt === selectedSlot?.startAt ? 'filled' : 'light'}
+                    disabled={bookingPending}
                     onClick={() => setSelectedSlot(slot)}
                   >
                     {formatSlot(slot, timeZone)}
@@ -478,9 +643,42 @@ function GuestEventPageContent({ eventTypeId }: { eventTypeId: string }) {
           </Stack>
         )}
         {selectedDay && selectedSlot && (
-          <Alert color="blue">
-            {`Вы выбрали ${formatLongDate(selectedDay.date)}, ${formatSlot(selectedSlot, timeZone)} (${timeZone})`}
-          </Alert>
+          <form onSubmit={handleBooking} noValidate>
+            <Stack>
+              <Alert color="blue">
+                {`Вы выбрали ${formatLongDate(selectedDay.date)}, ${formatSlot(selectedSlot, timeZone)} (${timeZone})`}
+              </Alert>
+              <Title order={2} size="h3">
+                Данные Гостя
+              </Title>
+              <TextInput
+                label="Имя"
+                value={guestName}
+                error={guestErrors.guestName}
+                disabled={bookingPending}
+                onChange={(event) => setGuestName(event.currentTarget.value)}
+                required
+              />
+              <TextInput
+                label="Email"
+                value={guestEmail}
+                error={guestErrors.guestEmail}
+                disabled={bookingPending}
+                onChange={(event) => setGuestEmail(event.currentTarget.value)}
+                required
+              />
+              <Textarea
+                label="Комментарий"
+                value={guestComment}
+                error={guestErrors.guestComment}
+                disabled={bookingPending}
+                onChange={(event) => setGuestComment(event.currentTarget.value)}
+              />
+              <Button type="submit" disabled={bookingPending}>
+                Подтвердить бронирование
+              </Button>
+            </Stack>
+          </form>
         )}
       </Stack>
     </Container>
