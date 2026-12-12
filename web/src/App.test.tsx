@@ -21,6 +21,37 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function stubClipboard(writeText: (text: string) => Promise<void>) {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  })
+}
+
+function availabilityBody(overrides: Record<string, unknown> = {}) {
+  const days = Array.from({ length: 14 }, (_, index) => ({
+    date: `2026-06-${String(index + 1).padStart(2, '0')}`,
+    slots: [] as Array<{ startAt: string; endAt: string }>,
+  }))
+  days[0].slots = [
+    { startAt: '2026-06-01T07:00:00.000Z', endAt: '2026-06-01T07:30:00.000Z' },
+    { startAt: '2026-06-01T07:30:00.000Z', endAt: '2026-06-01T08:00:00.000Z' },
+  ]
+
+  return {
+    eventType: {
+      id: 'team-call',
+      title: 'Командный звонок',
+      description: 'Обсудим текущие задачи.',
+      durationMinutes: 30,
+      createdAt: '2026-06-01T06:30:00.000Z',
+    },
+    owner: { displayName: 'Владелец календаря', timeZone: 'Europe/Moscow' },
+    days,
+    ...overrides,
+  }
+}
+
 function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
     status,
@@ -150,6 +181,40 @@ describe('event type catalog', () => {
 
     expect(await screen.findByText('Пока нет Типов мероприятий.')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('opens the selected event type from its catalog card', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const path = new URL((input as Request).url).pathname
+      if (path === '/api/event-types') {
+        return jsonResponse(200, {
+          items: [
+            {
+              id: 'team-call',
+              title: 'Командный звонок',
+              durationMinutes: 30,
+              createdAt: '2026-06-01T06:30:00.000Z',
+            },
+          ],
+        })
+      }
+      if (path === '/api/event-types/team-call/availability') {
+        return jsonResponse(200, availabilityBody())
+      }
+      return jsonResponse(500, {
+        error: { code: 'INTERNAL_ERROR', message: 'Внутренняя ошибка сервера.' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderApp('/events')
+
+    const link = await screen.findByRole('link', { name: 'Выбрать время' })
+    expect(link.getAttribute('href')).toBe('/events/team-call')
+
+    await user.click(link)
+
+    expect(await screen.findByRole('heading', { name: 'Командный звонок' })).toBeTruthy()
   })
 })
 
@@ -339,5 +404,194 @@ describe('event type creation', () => {
       }),
     )
     expect(await screen.findByRole('heading', { name: 'Тип мероприятия создан' })).toBeTruthy()
+  })
+
+  it('shows a working guest link and copies it', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    stubClipboard(writeText)
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(201, {
+        id: 'team-call',
+        title: 'Командный звонок',
+        durationMinutes: 30,
+        createdAt: '2026-06-01T06:30:00.000Z',
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/events/new')
+
+    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
+    await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
+    await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
+    await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
+
+    const guestLink = await screen.findByRole('link', {
+      name: `${window.location.origin}/events/team-call`,
+    })
+    expect(guestLink.getAttribute('href')).toBe(`${window.location.origin}/events/team-call`)
+
+    await user.click(screen.getByRole('button', { name: 'Скопировать ссылку' }))
+
+    expect(await screen.findByText('Ссылка скопирована.')).toBeTruthy()
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/events/team-call`)
+  })
+
+  it('keeps the guest link selectable when copying fails', async () => {
+    const user = userEvent.setup()
+    stubClipboard(vi.fn<(text: string) => Promise<void>>().mockRejectedValue(new Error('denied')))
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(201, {
+        id: 'team-call',
+        title: 'Командный звонок',
+        durationMinutes: 30,
+        createdAt: '2026-06-01T06:30:00.000Z',
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/events/new')
+
+    await user.type(screen.getByLabelText(/^Идентификатор/), 'team-call')
+    await user.type(screen.getByLabelText(/^Название/), 'Командный звонок')
+    await user.type(screen.getByLabelText(/^Длительность \(минуты\)/), '30')
+    await user.click(screen.getByRole('button', { name: 'Создать Тип мероприятия' }))
+
+    expect(
+      await screen.findByRole('link', {
+        name: `${window.location.origin}/events/team-call`,
+      }),
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Скопировать ссылку' }))
+
+    expect(
+      await screen.findByText('Не удалось скопировать ссылку. Скопируйте её вручную.'),
+    ).toBeTruthy()
+    expect(screen.queryByText('Ссылка скопирована.')).toBeNull()
+    expect(
+      screen.getByRole('link', {
+        name: `${window.location.origin}/events/team-call`,
+      }),
+    ).toBeTruthy()
+  })
+})
+
+describe('guest availability', () => {
+  it('opens an event type by direct link and shows 14 dates', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, availabilityBody()))
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/events/team-call')
+
+    expect(await screen.findByRole('heading', { name: 'Командный звонок' })).toBeTruthy()
+    expect(screen.getByText('Обсудим текущие задачи.')).toBeTruthy()
+    expect(screen.getByText('30 минут')).toBeTruthy()
+    expect(screen.getByText('Владелец календаря')).toBeTruthy()
+    expect(screen.getByText('Часовой пояс: Europe/Moscow')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /июня 2026/ })).toHaveLength(14)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const request = fetchMock.mock.calls[0][0] as Request
+    expect(request.method).toBe('GET')
+    expect(new URL(request.url).pathname).toBe('/api/event-types/team-call/availability')
+    expect(new URL(request.url).origin).toBe(window.location.origin)
+  })
+
+  it('shows slots for the selected date and a summary for the selected slot', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, availabilityBody())),
+    )
+    const user = userEvent.setup()
+    renderApp('/events/team-call')
+
+    await user.click(await screen.findByRole('button', { name: /^пн, 1 июня 2026/ }))
+
+    expect(screen.getByRole('button', { name: '10:00–10:30' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '10:30–11:00' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: '10:30–11:00' }))
+
+    expect(screen.getByText('Вы выбрали 1 июня 2026 г., 10:30–11:00 (Europe/Moscow)')).toBeTruthy()
+  })
+
+  it('distinguishes a day without slots from a fully empty window', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, availabilityBody())),
+    )
+    const user = userEvent.setup()
+    renderApp('/events/team-call')
+
+    await user.click(await screen.findByRole('button', { name: /^вт, 2 июня 2026/ }))
+
+    expect(screen.getByText('На эту дату нет доступного времени.')).toBeTruthy()
+    expect(screen.queryByText('В ближайшие 14 дней нет доступного времени.')).toBeNull()
+  })
+
+  it('shows an empty window state when no date has slots', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(
+          200,
+          availabilityBody({
+            days: Array.from({ length: 14 }, (_, index) => ({
+              date: `2026-06-${String(index + 1).padStart(2, '0')}`,
+              slots: [],
+            })),
+          }),
+        ),
+      ),
+    )
+    renderApp('/events/team-call')
+
+    expect(await screen.findByText('В ближайшие 14 дней нет доступного времени.')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('shows a loading state while availability is requested', () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockReturnValue(new Promise<Response>(() => {})))
+    renderApp('/events/team-call')
+
+    expect(screen.getByRole('status').textContent).toBe('Загрузка доступности…')
+  })
+
+  it('shows an error and retries loading availability', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(500, {
+          error: { code: 'INTERNAL_ERROR', message: 'Внутренняя ошибка сервера.' },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, availabilityBody()))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderApp('/events/team-call')
+
+    const failure = await screen.findByRole('alert')
+    expect(failure.textContent).toBe('Не удалось загрузить доступность.')
+
+    await user.click(screen.getByRole('button', { name: 'Повторить' }))
+
+    expect(await screen.findByRole('heading', { name: 'Командный звонок' })).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a not found state with a link to the catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(404, {
+          error: { code: 'EVENT_TYPE_NOT_FOUND', message: 'Тип мероприятия не найден.' },
+        }),
+      ),
+    )
+    renderApp('/events/missing-event')
+
+    expect(await screen.findByText('Тип мероприятия не найден.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Вернуться в каталог' }).getAttribute('href')).toBe(
+      '/events',
+    )
   })
 })
