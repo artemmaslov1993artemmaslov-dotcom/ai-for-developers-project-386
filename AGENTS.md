@@ -9,6 +9,7 @@
 - `api/` — контракт API на TypeSpec (`main.tsp`) → OpenAPI (`tsp compile`) → клиентский SDK (`@hey-api/openapi-ts`). Генерация: `mise run generate`. Артефакты `api/tsp-output/` и `api/src/client/` в git не коммитятся и не редактируются руками: при изменении контракта сначала правится TypeSpec, затем выполняется генерация. Для Fastify отдельного серверного генератора нет, сервер реализуется по контракту.
 - `server/` — бекенд на Fastify и PostgreSQL, Node.js 24 запускает TypeScript напрямую (только erasable syntax). Точка входа `src/index.ts`, приложение `src/app.ts`, тесты `src/*.test.ts` (Vitest). Строка подключения — в `DATABASE_URL`; миграции из `server/migrations/` применяются при старте. Серверные тесты поднимают PostgreSQL через Testcontainers, поэтому нужен запущенный Docker.
 - `web/` — фронтенд Vite + React + Mantine. Dev-сервер проксирует `/api` на `localhost:3000`. API вызывается только через сгенерированный SDK из `@calendar/api`.
+- `e2e/` — браузерные тесты Playwright. Поднимают настоящий `server/src/e2e.ts` (Fastify + PostgreSQL в Testcontainers) и Vite dev-сервер, ходят в API через прокси `/api`; ответы API не подменяются.
 
 ## Команды
 
@@ -16,7 +17,8 @@
 
 - `mise run setup` — установка зависимостей + генерация SDK (первый запуск после клона).
 - `mise run dev-server` / `mise run dev-web` — бекенд :3000 / фронтенд :5173 (нужны оба).
-- `mise run check` — все проверки: oxlint, oxfmt --check, tsc, тесты. Эту же команду вызывает GitHub Actions (`.github/workflows/check.yml`). Перед коммитом должна быть зелёной.
+- `mise run test-e2e` — браузерный E2E на Playwright (Chromium). Нужны Docker, свободные порты 3000 и 5173 и браузер: `npx playwright install chromium` (в CI — `npx playwright install --with-deps chromium`).
+- `mise run check` — все проверки: oxlint, oxfmt --check, tsc, тесты, E2E. Эту же команду вызывает GitHub Actions (`.github/workflows/check.yml`). Перед коммитом должна быть зелёной.
 - `mise run test`, `mise run lint`, `mise run typecheck`, `mise run build` — по отдельности.
 - `hk check --all` — проверки git-хуков по всем файлам; `hk fix` — автоисправления.
 
@@ -24,6 +26,7 @@
 
 - Коммиты — Conventional Commits, одна строка: `type(scope): описание` (feat, fix, chore, docs, ci, refactor, test). Проверяется хуком commit-msg. Без упоминаний ИИ в сообщениях.
 - Коммит реализации ссылается на тикет, который он закрывает: `feat(calendar): запись на свободный слот (#12)`. GitHub превращает номер в ссылку, и по истории видно, какой коммит какую задачу делал.
+- Генерируемые пути (`api/tsp-output/`, `api/src/client/`, `playwright-report/`, `test-results/`) в git не коммитятся и руками не правятся. E2E-артефакты Playwright создаются заново при каждом прогоне.
 - Хуки ставятся локально: `hk install --mise`.
 - `.github/workflows/hexlet-check.yml` не редактировать и не удалять (требование Хекслета). Файлы в `.github/` исключены из форматирования oxfmt.
 - TypeScript зафиксирован на 5.9.x: `@hey-api/openapi-ts` использует JS API TS 5.x, с typescript@7 генерация падает. Не обновлять major без проверки `mise run generate`.
