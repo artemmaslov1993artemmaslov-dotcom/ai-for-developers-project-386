@@ -42,7 +42,7 @@ mise run dev-web    # фронтенд на http://localhost:5173, прокси�
 
 ## Релизы
 
-Версия проекта — поле `version` в корневом `package.json`. На каждый push в `main` workflow [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) запускает [release-please](https://github.com/googleapis/release-please), который по Conventional Commits готовит release-PR: обновляет `CHANGELOG.md` и версию в `package.json` (`feat` поднимает минорную версию, `fix` — патч, остальные типы коммитов в CHANGELOG не попадают). Merge этого PR создаёт git-тег и GitHub Release; вручную версию поднимать не нужно.
+Версия проекта — поле `version` в корневом `package.json`. На каждый push в `main` workflow [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) запускает [release-please](https://github.com/googleapis/release-please), который по Conventional Commits готовит release-PR: обновляет `CHANGELOG.md` и версию в `package.json`. Версию поднимают `feat` (minor) и `fix` (patch), а вместе с ним `perf` и обновления зависимостей; остальные типы версию не меняют, и попадают ли они в CHANGELOG, решают настройки release-please по умолчанию (служебные `chore`, `ci`, `docs`, `refactor`, `test`, `build`, `style` скрыты). Merge этого PR создаёт git-тег и GitHub Release; вручную версию поднимать не нужно.
 
 Workflow запрашивает у `GITHUB_TOKEN` права `contents: write` и `pull-requests: write`. Чтобы release-PR создавался, в настройках репозитория (Settings → Actions → General → Workflow permissions) должно быть разрешено «Allow GitHub Actions to create and approve pull requests».
 

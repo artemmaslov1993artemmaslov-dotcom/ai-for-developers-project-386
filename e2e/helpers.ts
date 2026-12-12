@@ -7,6 +7,24 @@ const EMPTY_DAY_TEXT = 'На эту дату нет доступного вре�
 
 export const OWNER_TIME_ZONE = 'Europe/Moscow'
 
+export type EventTypeInput = {
+  id: string
+  title: string
+  description?: string
+  durationMinutes: number
+}
+
+export type GuestInput = {
+  name: string
+  email: string
+  comment?: string
+}
+
+/** Unique suffix so parallel E2E runs never clash on event type ids or guests. */
+export function uniqueSuffix() {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}
+
 export function dateButtons(page: Page) {
   return page.getByRole('button', { name: DATE_LABEL })
 }
@@ -56,10 +74,7 @@ export function dateWithoutWeekday(dateLabel: string) {
   return date
 }
 
-export async function createEventType(
-  page: Page,
-  eventType: { id: string; title: string; description?: string; durationMinutes: number },
-) {
+export async function createEventType(page: Page, eventType: EventTypeInput) {
   await page.goto('/events/new')
   await page.getByLabel('Идентификатор').fill(eventType.id)
   await page.getByLabel('Название').fill(eventType.title)
@@ -71,4 +86,14 @@ export async function createEventType(
 
   await expect(page.getByRole('heading', { name: 'Тип мероприятия создан' })).toBeVisible()
   await expect(page.getByRole('link', { name: `/events/${eventType.id}` })).toBeVisible()
+}
+
+/** Fills the guest form for an already selected slot and submits the booking. */
+export async function bookSlot(page: Page, guest: GuestInput) {
+  await page.getByLabel('Имя').fill(guest.name)
+  await page.getByLabel('Email').fill(guest.email)
+  if (guest.comment) {
+    await page.getByLabel('Комментарий').fill(guest.comment)
+  }
+  await page.getByRole('button', { name: 'Подтвердить бронирование' }).click()
 }

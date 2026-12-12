@@ -275,14 +275,15 @@ describe('event types HTTP API', () => {
   )
 
   it('returns a unified validation error for a body above the size limit', async () => {
-    const response = await fetch(`${baseUrl}/api/event-types`, {
+    const response = await testApp.app.inject({
       method: 'POST',
+      url: '/api/event-types',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: 'team-call', title: 'a'.repeat(1024 * 1024) }),
+      payload: JSON.stringify({ id: 'team-call', title: 'a'.repeat(1024 * 1024) }),
     })
 
-    expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({
+    expect(response.statusCode).toBe(400)
+    expect(response.json()).toEqual({
       error: {
         code: 'VALIDATION_ERROR',
         message: 'Проверьте поля формы.',

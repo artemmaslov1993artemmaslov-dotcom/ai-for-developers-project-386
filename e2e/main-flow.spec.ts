@@ -1,16 +1,19 @@
 import { expect, test } from '@playwright/test'
 import {
   OWNER_TIME_ZONE,
+  bookSlot,
   createEventType,
   dateWithoutWeekday,
   selectDayWithSlots,
   slotButtons,
+  uniqueSuffix,
   waitForAvailability,
 } from './helpers'
+import type { EventTypeInput, GuestInput } from './helpers'
 
 test('owner creates an event type and a guest books a free slot', async ({ page }) => {
-  const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-  const eventType = {
+  const suffix = uniqueSuffix()
+  const eventType: EventTypeInput = {
     id: `e2e-main-${suffix}`,
     title: `E2E звонок ${suffix}`,
     description: 'Основной сценарий',
@@ -20,7 +23,7 @@ test('owner creates an event type and a guest books a free slot', async ({ page 
     name: `Гость ${suffix}`,
     email: `guest-${suffix}@example.com`,
     comment: `Комментарий ${suffix}`,
-  }
+  } satisfies GuestInput
 
   await createEventType(page, eventType)
 
@@ -34,10 +37,7 @@ test('owner creates an event type and a guest books a free slot', async ({ page 
   const slotLabel = (await slot.innerText()).trim()
   await slot.click()
 
-  await page.getByLabel('Имя').fill(guest.name)
-  await page.getByLabel('Email').fill(guest.email)
-  await page.getByLabel('Комментарий').fill(guest.comment)
-  await page.getByRole('button', { name: 'Подтвердить бронирование' }).click()
+  await bookSlot(page, guest)
 
   await expect(page.getByRole('heading', { name: 'Бронирование создано' })).toBeVisible()
 
