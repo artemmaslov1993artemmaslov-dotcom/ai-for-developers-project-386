@@ -39,6 +39,14 @@ type BookingRow = {
   created_at: Date
 }
 
+type UpcomingBookingRow = BookingRow & {
+  event_type_id: string
+  event_type_title: string
+  event_type_description: string | null
+  event_type_duration_minutes: number
+  event_type_created_at: Date
+}
+
 const EVENT_TYPE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
@@ -129,7 +137,44 @@ function toBooking(row: BookingRow, eventType: EventTypeRow) {
   }
 }
 
+function toUpcomingBooking(row: UpcomingBookingRow) {
+  return toBooking(row, {
+    id: row.event_type_id,
+    title: row.event_type_title,
+    description: row.event_type_description,
+    duration_minutes: row.event_type_duration_minutes,
+    created_at: row.event_type_created_at,
+  })
+}
+
 export function registerBookingRoutes(app: FastifyInstance, pool: Pool, clock: () => Date) {
+  app.get('/api/bookings/upcoming', async () => {
+    const result = await pool.query<UpcomingBookingRow>(
+      `
+        SELECT
+          b.id,
+          b.start_at,
+          b.end_at,
+          b.guest_name,
+          b.guest_email,
+          b.guest_comment,
+          b.created_at,
+          e.id AS event_type_id,
+          e.title AS event_type_title,
+          e.description AS event_type_description,
+          e.duration_minutes AS event_type_duration_minutes,
+          e.created_at AS event_type_created_at
+        FROM bookings b
+        JOIN event_types e ON e.id = b.event_type_id AND e.owner_id = b.owner_id
+        WHERE b.end_at > $1
+        ORDER BY b.start_at, b.id
+      `,
+      [clock().toISOString()],
+    )
+
+    return { items: result.rows.map(toUpcomingBooking) }
+  })
+
   app.post<{ Body: unknown }>('/api/bookings', async (request, reply) => {
     const validation = validateBooking(request.body)
 
