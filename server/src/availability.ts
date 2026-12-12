@@ -1,8 +1,13 @@
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import { eventTypeNotFound } from './apiErrors.ts'
+import {
+  loadOwnerEventType,
+  loadWeeklySchedule,
+  type BookingIntervalRow,
+  type ScheduleRow,
+} from './calendarContext.ts'
 import { toEventType } from './eventTypes.ts'
-import type { EventTypeRow } from './eventTypes.ts'
 import {
   addDays,
   formatLocalDate,
@@ -15,12 +20,6 @@ import {
 const GRID_MINUTES = 30
 const WINDOW_DAYS = 14
 
-export type ScheduleRow = {
-  weekday: number
-  start_local: string
-  end_local: string
-}
-
 export type AvailabilitySlot = {
   startAt: string
   endAt: string
@@ -29,17 +28,6 @@ export type AvailabilitySlot = {
 export type AvailabilityDay = {
   date: string
   slots: AvailabilitySlot[]
-}
-
-type OwnerEventTypeRow = EventTypeRow & {
-  owner_id: number
-  display_name: string
-  time_zone: string
-}
-
-type BookingRow = {
-  start_at: Date
-  end_at: Date
 }
 
 type AvailabilityWindowOptions = {
@@ -110,48 +98,24 @@ export function registerAvailabilityRoutes(app: FastifyInstance, pool: Pool, clo
   app.get<{ Params: { eventTypeId: string } }>(
     '/api/event-types/:eventTypeId/availability',
     async (request, reply) => {
-      const eventTypeResult = await pool.query<OwnerEventTypeRow>(
-        `
-          SELECT
-            e.id,
-            e.owner_id,
-            e.title,
-            e.description,
-            e.duration_minutes,
-            e.created_at,
-            o.display_name,
-            o.time_zone
-          FROM event_types e
-          JOIN owner_profile o ON o.id = e.owner_id
-          WHERE e.id = $1
-        `,
-        [request.params.eventTypeId],
-      )
-      const eventType = eventTypeResult.rows[0]
+      const eventType = await loadOwnerEventType(pool, request.params.eventTypeId)
 
       if (!eventType) {
         return reply.status(404).send(eventTypeNotFound())
       }
 
-      const scheduleResult = await pool.query<ScheduleRow>(
-        `
-          SELECT weekday, start_local::text AS start_local, end_local::text AS end_local
-          FROM weekly_schedule
-          WHERE owner_id = $1
-        `,
-        [eventType.owner_id],
-      )
+      const schedule = await loadWeeklySchedule(pool, eventType.owner_id)
 
       const now = clock()
       const timeZone = eventType.time_zone
       const { windowStart, windowEnd, days } = computeAvailabilityWindow({
         now,
         timeZone,
-        schedule: scheduleResult.rows,
+        schedule,
         durationMinutes: eventType.duration_minutes,
       })
 
-      const bookingsResult = await pool.query<BookingRow>(
+      const bookingsResult = await pool.query<BookingIntervalRow>(
         `
           SELECT start_at, end_at
           FROM bookings

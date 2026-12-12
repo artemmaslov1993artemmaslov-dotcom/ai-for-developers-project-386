@@ -1,9 +1,6 @@
-import { Pool } from 'pg'
-import type { FastifyInstance } from 'fastify'
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest'
-import { buildApp } from './app.ts'
-import { initializeDatabase } from './database.ts'
-import { resetDatabase } from './test/resetDatabase.ts'
+import type { Pool } from 'pg'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { startTestApp, type TestApp } from './test/testApp.ts'
 
 const NOW = '2026-06-01T06:30:00.000Z'
 
@@ -11,25 +8,22 @@ type Catalog = { items: Array<{ id: string }> }
 type ErrorBody = { error: { code: string } }
 
 describe('event types HTTP API', () => {
-  let app: FastifyInstance
+  let testApp: TestApp
   let baseUrl: string
   let pool: Pool
-  let now: Date
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: inject('databaseUrl') })
-    await initializeDatabase(pool)
-    app = buildApp({ pool, clock: () => now }, { logger: false })
-    baseUrl = await app.listen({ port: 0, host: '127.0.0.1' })
+    testApp = await startTestApp(NOW)
+    baseUrl = testApp.baseUrl
+    pool = testApp.pool
   })
 
   beforeEach(async () => {
-    now = new Date(NOW)
-    await resetDatabase(pool)
+    await testApp.reset()
   })
 
   afterAll(async () => {
-    await app.close()
+    await testApp.close()
   })
 
   it('responds to GET /api/health', async () => {
@@ -157,7 +151,7 @@ describe('event types HTTP API', () => {
       })
 
     expect((await create('z-first')).status).toBe(201)
-    now = new Date('2026-06-01T06:31:00.000Z')
+    testApp.now = new Date('2026-06-01T06:31:00.000Z')
     expect((await create('b-later')).status).toBe(201)
     expect((await create('a-later')).status).toBe(201)
 
@@ -256,6 +250,43 @@ describe('event types HTTP API', () => {
         code: 'VALIDATION_ERROR',
         message: 'Проверьте поля формы.',
         fields: { body: 'Некорректный JSON.' },
+      },
+    })
+  })
+
+  it.each(['application/x-www-form-urlencoded', 'application/xml'])(
+    'returns a unified validation error for unsupported content type %s',
+    async (contentType) => {
+      const response = await fetch(`${baseUrl}/api/event-types`, {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body: 'id=team-call',
+      })
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Проверьте поля формы.',
+          fields: { body: 'Поддерживается только application/json.' },
+        },
+      })
+    },
+  )
+
+  it('returns a unified validation error for a body above the size limit', async () => {
+    const response = await fetch(`${baseUrl}/api/event-types`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'team-call', title: 'a'.repeat(1024 * 1024) }),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Проверьте поля формы.',
+        fields: { body: 'Тело запроса слишком большое.' },
       },
     })
   })

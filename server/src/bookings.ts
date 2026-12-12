@@ -7,7 +7,7 @@ import {
   validationError,
 } from './apiErrors.ts'
 import { computeAvailabilityWindow } from './availability.ts'
-import type { ScheduleRow } from './availability.ts'
+import { loadOwnerEventType, loadWeeklySchedule, type BookingRow } from './calendarContext.ts'
 import { hasSqlState } from './databaseErrors.ts'
 import { toEventType } from './eventTypes.ts'
 import type { EventTypeRow } from './eventTypes.ts'
@@ -23,21 +23,6 @@ type BookingInput = {
 type ValidationResult =
   | { ok: true; data: BookingInput }
   | { ok: false; fields: Record<string, string> }
-
-type OwnerEventTypeRow = EventTypeRow & {
-  owner_id: number
-  time_zone: string
-}
-
-type BookingRow = {
-  id: string
-  start_at: Date
-  end_at: Date
-  guest_name: string
-  guest_email: string
-  guest_comment: string | null
-  created_at: Date
-}
 
 type UpcomingBookingRow = BookingRow & {
   event_type_id: string
@@ -184,42 +169,19 @@ export function registerBookingRoutes(app: FastifyInstance, pool: Pool, clock: (
 
     const { eventTypeId, startAt, guestName, guestEmail, guestComment } = validation.data
 
-    const eventTypeResult = await pool.query<OwnerEventTypeRow>(
-      `
-        SELECT
-          e.id,
-          e.owner_id,
-          e.title,
-          e.description,
-          e.duration_minutes,
-          e.created_at,
-          o.time_zone
-        FROM event_types e
-        JOIN owner_profile o ON o.id = e.owner_id
-        WHERE e.id = $1
-      `,
-      [eventTypeId],
-    )
-    const eventType = eventTypeResult.rows[0]
+    const eventType = await loadOwnerEventType(pool, eventTypeId)
 
     if (!eventType) {
       return reply.status(404).send(eventTypeNotFound())
     }
 
-    const scheduleResult = await pool.query<ScheduleRow>(
-      `
-        SELECT weekday, start_local::text AS start_local, end_local::text AS end_local
-        FROM weekly_schedule
-        WHERE owner_id = $1
-      `,
-      [eventType.owner_id],
-    )
+    const schedule = await loadWeeklySchedule(pool, eventType.owner_id)
 
     const now = clock()
     const { days } = computeAvailabilityWindow({
       now,
       timeZone: eventType.time_zone,
-      schedule: scheduleResult.rows,
+      schedule,
       durationMinutes: eventType.duration_minutes,
     })
     const slot = days

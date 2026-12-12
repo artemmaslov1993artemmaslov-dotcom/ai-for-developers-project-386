@@ -25,6 +25,22 @@ export function buildApp(
       return reply.status(400).send(validationError({ body: 'Некорректный JSON.' }))
     }
 
+    if (error.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') {
+      return reply
+        .status(400)
+        .send(validationError({ body: 'Поддерживается только application/json.' }))
+    }
+
+    if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      return reply.status(400).send(validationError({ body: 'Тело запроса слишком большое.' }))
+    }
+
+    if (error.code === 'FST_ERR_CTP_INVALID_CONTENT_LENGTH') {
+      return reply
+        .status(400)
+        .send(validationError({ body: 'Размер тела запроса не совпадает с Content-Length.' }))
+    }
+
     app.log.error(error)
     return reply.status(500).send(internalError())
   })

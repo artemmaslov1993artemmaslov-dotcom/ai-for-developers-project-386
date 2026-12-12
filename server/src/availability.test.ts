@@ -1,9 +1,6 @@
-import { Pool } from 'pg'
-import type { FastifyInstance } from 'fastify'
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest'
-import { buildApp } from './app.ts'
-import { initializeDatabase } from './database.ts'
-import { resetDatabase } from './test/resetDatabase.ts'
+import type { Pool } from 'pg'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { startTestApp, type TestApp } from './test/testApp.ts'
 
 const NOW = '2026-06-01T06:30:00.000Z'
 
@@ -17,35 +14,23 @@ type Availability = {
 type ErrorBody = { error: { code: string; message: string } }
 
 describe('event type availability HTTP API', () => {
-  let app: FastifyInstance
+  let testApp: TestApp
   let baseUrl: string
   let pool: Pool
-  let now: Date
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: inject('databaseUrl') })
-    await initializeDatabase(pool)
-    app = buildApp({ pool, clock: () => now }, { logger: false })
-    baseUrl = await app.listen({ port: 0, host: '127.0.0.1' })
+    testApp = await startTestApp(NOW)
+    baseUrl = testApp.baseUrl
+    pool = testApp.pool
   })
 
   beforeEach(async () => {
-    now = new Date(NOW)
-    await resetDatabase(pool)
+    await testApp.reset()
   })
 
   afterAll(async () => {
-    await app.close()
+    await testApp.close()
   })
-
-  async function createEventType(id: string, durationMinutes: number) {
-    const response = await fetch(`${baseUrl}/api/event-types`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, title: `Тип ${id}`, durationMinutes }),
-    })
-    expect(response.status).toBe(201)
-  }
 
   async function loadAvailability(id: string) {
     const response = await fetch(`${baseUrl}/api/event-types/${id}/availability`)
@@ -64,12 +49,12 @@ describe('event type availability HTTP API', () => {
           (owner_id, event_type_id, start_at, end_at, guest_name, guest_email, created_at)
         VALUES (1, $1, $2, $3, $4, 'guest@example.com', $5)
       `,
-      [eventTypeId, startAt, endAt, guestName, now.toISOString()],
+      [eventTypeId, startAt, endAt, guestName, testApp.now.toISOString()],
     )
   }
 
   it('returns all 14 local dates with a 30-minute grid on weekdays', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const { response, body } = await loadAvailability('team-call')
 
@@ -122,7 +107,7 @@ describe('event type availability HTTP API', () => {
   })
 
   it('keeps the 30-minute grid for a 15-minute event type', async () => {
-    await createEventType('quick-call', 15)
+    await testApp.createEventType('quick-call', 15)
 
     const { body } = await loadAvailability('quick-call')
 
@@ -147,7 +132,7 @@ describe('event type availability HTTP API', () => {
   ])(
     'computes endAt from a %i-minute duration inside the working day',
     async (durationMinutes, expectedCount, lastStart, lastEnd) => {
-      await createEventType('meeting', durationMinutes)
+      await testApp.createEventType('meeting', durationMinutes)
 
       const { body } = await loadAvailability('meeting')
 
@@ -159,9 +144,9 @@ describe('event type availability HTTP API', () => {
   )
 
   it('keeps only strictly future starts', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
-    now = new Date('2026-06-01T07:00:00.000Z')
+    testApp.now = new Date('2026-06-01T07:00:00.000Z')
     const atTenLocal = await loadAvailability('team-call')
     expect(atTenLocal.body.days[0].slots).toHaveLength(15)
     expect(atTenLocal.body.days[0].slots[0]).toEqual({
@@ -169,16 +154,16 @@ describe('event type availability HTTP API', () => {
       endAt: '2026-06-01T08:00:00.000Z',
     })
 
-    now = new Date('2026-06-01T06:59:59.000Z')
+    testApp.now = new Date('2026-06-01T06:59:59.000Z')
     const justBeforeTenLocal = await loadAvailability('team-call')
     expect(justBeforeTenLocal.body.days[0].slots).toHaveLength(16)
     expect(justBeforeTenLocal.body.days[0].slots[0]?.startAt).toBe('2026-06-01T07:00:00.000Z')
   })
 
   it('excludes occupied intervals for every event type and allows adjacent starts', async () => {
-    await createEventType('team-call', 30)
-    await createEventType('quick-call', 15)
-    await createEventType('long-call', 60)
+    await testApp.createEventType('team-call', 30)
+    await testApp.createEventType('quick-call', 15)
+    await testApp.createEventType('long-call', 60)
     await createBooking('long-call', '2026-06-01T07:00:00.000Z', '2026-06-01T08:00:00.000Z')
 
     const forTeamCall = await loadAvailability('team-call')
@@ -195,7 +180,7 @@ describe('event type availability HTTP API', () => {
   })
 
   it('excludes the local date after the 14-day window', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const { body } = await loadAvailability('team-call')
 
