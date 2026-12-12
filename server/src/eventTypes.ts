@@ -9,7 +9,7 @@ type EventTypeInput = {
   durationMinutes: number
 }
 
-type EventTypeRow = {
+export type EventTypeRow = {
   id: string
   title: string
   description: string | null
@@ -86,7 +86,7 @@ function hasSqlState(error: unknown, code: string) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
-function toEventType(row: EventTypeRow) {
+export function toEventType(row: EventTypeRow) {
   return {
     id: row.id,
     title: row.title,

@@ -16,3 +16,12 @@ export function internalError() {
     },
   }
 }
+
+export function eventTypeNotFound() {
+  return {
+    error: {
+      code: 'EVENT_TYPE_NOT_FOUND',
+      message: 'Тип мероприятия не найден.',
+    },
+  }
+}
