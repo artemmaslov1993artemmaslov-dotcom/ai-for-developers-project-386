@@ -40,6 +40,12 @@ mise run dev-web    # фронтенд на http://localhost:5173, прокси�
 
 Проверки одной командой (локально и в GitHub Actions): `mise run check`. Рабочие команды и правила — в [AGENTS.md](AGENTS.md).
 
+## Релизы
+
+Версия проекта — поле `version` в корневом `package.json`. На каждый push в `main` workflow [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) запускает [release-please](https://github.com/googleapis/release-please), который по Conventional Commits готовит release-PR: обновляет `CHANGELOG.md` и версию в `package.json` (`feat` поднимает минорную версию, `fix` — патч, остальные типы коммитов в CHANGELOG не попадают). Merge этого PR создаёт git-тег и GitHub Release; вручную версию поднимать не нужно.
+
+Workflow запрашивает у `GITHUB_TOKEN` права `contents: write` и `pull-requests: write`. Чтобы release-PR создавался, в настройках репозитория (Settings → Actions → General → Workflow permissions) должно быть разрешено «Allow GitHub Actions to create and approve pull requests».
+
 ## Использование
 
 Сервис работает для одного предустановленного Владельца календаря с часовым поясом `Europe/Moscow` и фиксированным расписанием: понедельник–пятница, 10:00–18:00. Регистрации и входа нет.
