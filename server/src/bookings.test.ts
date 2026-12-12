@@ -1,9 +1,6 @@
-import { Pool } from 'pg'
-import type { FastifyInstance } from 'fastify'
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest'
-import { buildApp } from './app.ts'
-import { initializeDatabase } from './database.ts'
-import { resetDatabase } from './test/resetDatabase.ts'
+import type { Pool } from 'pg'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { startTestApp, type TestApp } from './test/testApp.ts'
 
 const NOW = '2026-06-01T06:30:00.000Z'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -21,35 +18,23 @@ type Booking = {
 type ErrorBody = { error: { code: string; message: string; fields?: Record<string, string> } }
 
 describe('booking creation HTTP API', () => {
-  let app: FastifyInstance
+  let testApp: TestApp
   let baseUrl: string
   let pool: Pool
-  let now: Date
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: inject('databaseUrl') })
-    await initializeDatabase(pool)
-    app = buildApp({ pool, clock: () => now }, { logger: false })
-    baseUrl = await app.listen({ port: 0, host: '127.0.0.1' })
+    testApp = await startTestApp(NOW)
+    baseUrl = testApp.baseUrl
+    pool = testApp.pool
   })
 
   beforeEach(async () => {
-    now = new Date(NOW)
-    await resetDatabase(pool)
+    await testApp.reset()
   })
 
   afterAll(async () => {
-    await app.close()
+    await testApp.close()
   })
-
-  async function createEventType(id: string, durationMinutes: number) {
-    const response = await fetch(`${baseUrl}/api/event-types`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, title: `Тип ${id}`, durationMinutes }),
-    })
-    expect(response.status).toBe(201)
-  }
 
   async function postBooking(body: Record<string, unknown>) {
     const response = await fetch(`${baseUrl}/api/bookings`, {
@@ -71,7 +56,7 @@ describe('booking creation HTTP API', () => {
   }
 
   it('creates a booking and returns it with the computed end', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const { response, body } = await postBooking(
       validBooking({
@@ -127,7 +112,7 @@ describe('booking creation HTTP API', () => {
   })
 
   it('stores a blank comment as absent', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const { response, body } = await postBooking(validBooking({ guestComment: '   ' }))
 
@@ -176,7 +161,7 @@ describe('booking creation HTTP API', () => {
     ],
     ['a start of the wrong type', { startAt: 42 }, 'startAt'],
   ])('rejects %s with a field validation error', async (_name, override, field) => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const { response, body } = await postBooking(validBooking(override))
 
@@ -191,7 +176,7 @@ describe('booking creation HTTP API', () => {
   })
 
   it('accepts an email at the length limit', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
     const localPart = 'a'.repeat(254 - '@example.com'.length)
 
     const { response } = await postBooking(
@@ -222,7 +207,7 @@ describe('booking creation HTTP API', () => {
     ['a weekend start', '2026-06-06T07:00:00.000Z'],
     ['a start with non-zero seconds', '2026-06-01T07:00:30.000Z'],
   ])('rejects %s with SLOT_NOT_BOOKABLE', async (_name, startAt) => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const { response, body } = await postBooking(validBooking({ startAt }))
 
@@ -239,8 +224,8 @@ describe('booking creation HTTP API', () => {
   })
 
   it('rejects a start equal to the current moment', async () => {
-    await createEventType('team-call', 30)
-    now = new Date('2026-06-01T07:00:00.000Z')
+    await testApp.createEventType('team-call', 30)
+    testApp.now = new Date('2026-06-01T07:00:00.000Z')
 
     const { response, body } = await postBooking(
       validBooking({ startAt: '2026-06-01T07:00:00.000Z' }),
@@ -251,8 +236,8 @@ describe('booking creation HTTP API', () => {
   })
 
   it('accepts the first future start on the grid', async () => {
-    await createEventType('team-call', 30)
-    now = new Date('2026-06-01T06:59:59.000Z')
+    await testApp.createEventType('team-call', 30)
+    testApp.now = new Date('2026-06-01T06:59:59.000Z')
 
     const { response } = await postBooking(validBooking({ startAt: '2026-06-01T07:00:00.000Z' }))
 
@@ -267,7 +252,7 @@ describe('booking creation HTTP API', () => {
   ])(
     'handles a %i-minute booking from %s (expected %i)',
     async (durationMinutes, startAt, expectedEndAt, expectedStatus) => {
-      await createEventType('meeting', durationMinutes)
+      await testApp.createEventType('meeting', durationMinutes)
 
       const { response, body } = await postBooking(
         validBooking({ eventTypeId: 'meeting', startAt }),
@@ -298,9 +283,9 @@ describe('booking creation HTTP API', () => {
   })
 
   it('excludes the booked interval from every event type and keeps adjacent starts', async () => {
-    await createEventType('team-call', 30)
-    await createEventType('quick-call', 15)
-    await createEventType('long-call', 60)
+    await testApp.createEventType('team-call', 30)
+    await testApp.createEventType('quick-call', 15)
+    await testApp.createEventType('long-call', 60)
 
     expect((await postBooking(validBooking({ eventTypeId: 'long-call' }))).response.status).toBe(
       201,
@@ -321,7 +306,7 @@ describe('booking creation HTTP API', () => {
   })
 
   it('returns SLOT_UNAVAILABLE for an overlapping booking', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     expect((await postBooking(validBooking())).response.status).toBe(201)
 
@@ -342,7 +327,7 @@ describe('booking creation HTTP API', () => {
   })
 
   it('allows a start exactly at the end of an existing booking', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     expect((await postBooking(validBooking())).response.status).toBe(201)
 
@@ -355,7 +340,7 @@ describe('booking creation HTTP API', () => {
   })
 
   it('allows only one booking when parallel requests target the same slot', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const responses = await Promise.all(
       Array.from({ length: 12 }, (_, index) =>
@@ -379,8 +364,8 @@ describe('booking creation HTTP API', () => {
   })
 
   it('keeps only non-overlapping winners when different event types race', async () => {
-    await createEventType('long-call', 60)
-    await createEventType('team-call', 30)
+    await testApp.createEventType('long-call', 60)
+    await testApp.createEventType('team-call', 30)
 
     const requests = Array.from({ length: 12 }, (_, index) =>
       index % 2 === 0
@@ -423,7 +408,7 @@ describe('booking creation HTTP API', () => {
   })
 
   it('allows adjacent intervals created in parallel', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
 
     const [first, second] = await Promise.all([
       postBooking(validBooking({ guestEmail: 'first@example.com' })),
@@ -440,7 +425,7 @@ describe('booking creation HTTP API', () => {
   })
 
   it('does not mask unexpected database errors as slot conflicts', async () => {
-    await createEventType('team-call', 30)
+    await testApp.createEventType('team-call', 30)
     await pool.query('ALTER TABLE bookings RENAME TO bookings_unavailable')
 
     try {
