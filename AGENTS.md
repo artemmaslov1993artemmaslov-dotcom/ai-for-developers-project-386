@@ -26,7 +26,7 @@
 
 - Коммиты — Conventional Commits, одна строка: `type(scope): описание` (feat, fix, chore, docs, ci, refactor, test). Проверяется хуком commit-msg. Без упоминаний ИИ в сообщениях.
 - Коммит реализации ссылается на тикет, который он закрывает: `feat(calendar): запись на свободный слот (#12)`. GitHub превращает номер в ссылку, и по истории видно, какой коммит какую задачу делал.
-- Генерируемые пути (`api/tsp-output/`, `api/src/client/`, `playwright-report/`, `test-results/`) в git не коммитятся и руками не правятся. E2E-артефакты Playwright создаются заново при каждом прогоне.
+- Генерируемые пути (`api/tsp-output/`, `api/src/client/`, `playwright-report/`, `test-results/`) в git не коммитятся и руками не правятся. E2E-артефакты Playwright создаются заново при каждом прогоне. `CHANGELOG.md` генерируется release-please и не форматируется oxfmt.
 - Хуки ставятся локально: `hk install --mise`.
 - `.github/workflows/hexlet-check.yml` не редактировать и не удалять (требование Хекслета). Файлы в `.github/` исключены из форматирования oxfmt.
 - TypeScript зафиксирован на 5.9.x: `@hey-api/openapi-ts` использует JS API TS 5.x, с typescript@7 генерация падает. Не обновлять major без проверки `mise run generate`.

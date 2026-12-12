@@ -3,5 +3,5 @@
   "printWidth": 100,
   "singleQuote": true,
   "semi": false,
-  "ignorePatterns": [".github/**", ".agents/**"]
+  "ignorePatterns": [".github/**", ".agents/**", "CHANGELOG.md"]
 }
